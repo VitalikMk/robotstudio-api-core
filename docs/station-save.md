@@ -1,5 +1,9 @@
 # Save the current station
 
+For snapshots to a new test file, Save As, project inventory and opening a saved
+test station, see [station lifecycle](station-lifecycle.md). Those are separate
+operations; this route's existing contract is unchanged.
+
 `POST /api/station/save` persists the active station model to its existing `.rsstn`
 file using public ABB `Project.Save()`. This is a disk write, not an Undo step.
 It does not save/export controller RAPID or create a controller backup.

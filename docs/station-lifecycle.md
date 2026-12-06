@@ -1,0 +1,146 @@
+# Test station lifecycle
+
+Experimental operations use public ABB `Project.OpenProjects`,
+`Station.SaveCopyAs(path, false)`, `Station.SaveAs(path)` and awaited
+`Station.LoadAsync(path, false)`. They affect project files and the open session.
+They do not close projects, save controller data, duplicate controller systems,
+or provide Undo. Existing `create-test` and `station/save` contracts are unchanged.
+API Core maintainers own this HTTP contract; RobotStudio owns model persistence.
+
+## Inventory before changing the session
+
+`GET /api/projects` works without an active station. It returns:
+
+- `activeProjectId`, nullable; `testStationDirectory`, absolute local path;
+  `simulationState`, `simulationTimeMilliseconds`, and `timestampUtc`.
+- `projects`, the complete current SDK collection in SDK enumeration order,
+  without pagination or a stable ordering guarantee. Each entry has `projectId`,
+  `name`, `projectType`, `projectFile` (nullable), `isActive`, `isDirty`, `readOnly`,
+  `stationId`, `controllerCount` and `transientObjectCount` (last three nullable
+  for non-station projects).
+- Each entry has `controllerDataStatus`: `NotApplicable` for a station without
+  controllers, otherwise `Unknown`; `closeAssessment: "RequiresManualReview"`;
+  and `closeBlockers`, a list of known conditions or verification gaps.
+- Top-level `closesProjects`, `editorBuffersVerified`, `controllerDataVerified`
+  are all `false`.
+
+Blockers can include `UnsavedProjectChanges`, `ProjectHasNoSavedFile`,
+`NonStationProjectNotInspected`, `ControllerDataNotVerified`, `TransientObjects`,
+`SimulatorActive`, `SimulationResultsMayExist`, and `EditorBuffersNotVerified`.
+The last is always present: SDK project dirty state does not inspect every
+editor buffer. A clean project does not establish that RAPID edits, controller
+data, simulation recordings or other documents have been preserved. This route
+neither saves nor closes anything. Review these other data manually before closing
+RobotStudio. No automatic close endpoint is provided.
+
+## Copy and Save As
+
+`POST /api/station/copy` and `POST /api/station/save-as` accept:
+
+```json
+{"requestId":"00112233445566778899aabbccddeeff","stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","name":"FixtureTrial"}
+```
+
+All fields are required. `requestId` is a lowercase 32-hex UUID. `stationId`
+is a nonempty string up to 128 characters and must exactly match the active SDK
+station ID. `expectedStationFile` is the current absolute file string from status
+(up to 1024 characters, compared case-insensitively without normalization), or
+explicit JSON `null` for a station never saved before. Omitting it is invalid.
+`name` is 1–48 ASCII letters, digits or underscores: a filename label, not a
+requested change to the station's name.
+
+Both routes require an unprotected active station, inactive simulator
+(`Init`, `Ready`, `Stopped`), and confirmed `Stopped` RAPID and `MotorsOff` for
+every station controller. Unknown controller state rejects the operation.
+Other open projects remain open. No station changes are made to prepare a save.
+
+Output is restricted to
+`<testStationDirectory>/<requestId>/API_Core_Test_<name>.rsstn`.
+The request directory must not already exist. Existing files are never selected
+as destinations; no arbitrary destination path or overwrite switch is accepted.
+The root is `%LOCALAPPDATA%/RobotStudioApiCore/TestStations` and is reported by
+inventory. Links/junctions at existing ancestors, network paths, alternate data
+streams and paths outside this directory are rejected. This is local working
+storage, not a sandbox against other local processes. Do not modify its files
+concurrently with these operations.
+
+Copy saves the current model, including its unsaved model changes, with geometry.
+It verifies that the active source file and its original dirty flag remain
+unchanged. Save As saves the model to the new path, verifies that this is now the
+active station file and that the station is clean. The previous file is retained.
+Neither route changes other projects or saves their edits.
+
+A completed job result contains `stationId`, `operation` (route), `stationFile`
+(destination), `sha256` (uppercase SHA-256), `activeStationFile`, `stationDirty`,
+`sourceWasDirty`, `saved: true`, `controllerCount`, and these limitations:
+`objectIdsRegenerated: false`, `controllerSystemsCopied: false`,
+`controllerDataSaved: false`. Copying a station does not produce an independent
+controller. Controller system references and SDK object IDs are retained;
+do not identify a saved copy by station ID alone.
+
+## Open a saved test station
+
+`POST /api/station/open` accepts:
+
+```json
+{"requestId":"112233445566778899aabbccddeeff00","stationFile":"<copy result.stationFile>","expectedSha256":"<copy result.sha256>","acknowledgeControllerStartup":true}
+```
+
+All fields are required. File string length is at most 1024; SHA-256 must be 64
+hexadecimal characters, compared case-insensitively. The same test-path rules
+apply, with an `API_Core_Test_` filename containing ASCII letters, digits and
+underscores before `.rsstn`. The file must exist and its hash must match.
+The hash detects a changed file before loading, not all external dependencies.
+
+Opening requires **no open SDK projects**, no active project, inactive simulator,
+and zero simulator time. It does not close or replace an existing project or clear
+simulation results. `acknowledgeControllerStartup: true` is required; false, null
+or omission is invalid. This acknowledges possible host/controller startup
+effects; it is not an instruction to start RAPID or motors and does not replace
+an agreed test scenario. Do not call this route on a station with a controller
+until its startup, stop and recovery scenario is authorized. Use a controller-free
+station for static lifecycle checks.
+
+The bridge awaits SDK load on the UI context, checks the open project set,
+activates the station, and creates its own graphical view, as `create-test` does.
+This does not promise the full native project-window workflow. It does not call
+controller start, RAPID, motor, synchronization or simulator commands.
+
+The completed result contains `stationId`, `stationFile`, `stationDirty`,
+`opened: true`, `controllerStartupAcknowledged: true`, `simulationState`,
+`controllers` (the `/api/controllers/state` representation), `mappings`
+(`controllerId`, `mappingState`, `systemState`, `mechanicalUnits` with `name` and
+`robotId`, nullable if unmapped), and an inspection reminder. An open success
+means loaded, not ready for edits: inspect mapping, RAPID, motors and dirty state
+again. Unavailable controller state is unknown, never inferred stopped/off.
+
+## Admission, failures and retries
+
+Mutations require JSON with Content-Length 1–4096 bytes; unknown or duplicate
+fields are rejected. HTTP admission returns `202 {"jobId":"<requestId>"}`.
+Poll `GET /api/jobs/{jobId}` for `queued`, `running`, `done` or `failed`, plus
+`result`, `error` and `outcomeUncertain`. A precondition failure after admission is
+a failed job, not an HTTP 409. Errors before any filesystem/SDK mutation have
+`outcomeUncertain: false`; errors after invocation have `true` and may leave an
+open project, a new file, directory, changed active file or changed host state.
+The bridge does not try to close or delete these after failure.
+
+Job IDs share the existing in-memory store (capacity 64, one-hour completed-job
+retention, lost on process restart). While retained, the same request ID, route
+and byte-identical body return the same job. Reusing an ID with a different
+route or body gives 409. Whitespace counts as a body difference. A retained failed
+job is replayed rather than re-executed. An existing output directory prevents
+copy/save-as after job loss from overwriting its prior result; this is not a
+durable job log. Open has no durable replay record. After response loss, process
+restart or uncertainty, inspect jobs, projects and test files before another
+operation. Destinations can be located by request ID under the reported root.
+
+All routes retain token/host/origin policy (401/403); unsupported methods return
+405. Invalid mutation bodies give 400; admission capacity gives 503. Inventory
+uses the existing UI queue: 503 on timeout/capacity, 500 on read failure.
+Mutations serialize with scene work on this queue, not with manual UI changes
+or external file writers. Existing representations remain unchanged. Consumers
+must opt into these new routes and their job protocol.
+
+SDK references: [Project](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Project.html),
+[Station](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Station.html).

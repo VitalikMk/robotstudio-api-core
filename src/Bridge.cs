@@ -185,6 +185,11 @@ public static partial class Bridge
                 await Reply(context, 202, new { jobId = simulation.RequestId });
                 return;
             }
+            if (StationLifecycleRequest.IsRoute(route))
+            {
+                await HandleStationLifecycle(context, route);
+                return;
+            }
             SceneRequest? scene = null;
             if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
@@ -239,6 +244,11 @@ public static partial class Bridge
         busy = true;
         try
         {
+            if (item.Scene?.Lifecycle is { } lifecycle)
+            {
+                await RunStationLifecycle(item.Route, lifecycle);
+                return;
+            }
             if (item.Simulation != null)
             {
                 bool invoked = false;
@@ -292,7 +302,9 @@ public static partial class Bridge
                 return;
             }
             var station = Station.ActiveStation;
-            if (item.Route == "/api/status")
+            if (item.Route == "/api/projects")
+                item.Result.TrySetResult(ReadProjects());
+            else if (item.Route == "/api/status")
                 item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
                     assemblyPath = typeof(Bridge).Assembly.Location, timestampUtc = DateTimeOffset.UtcNow });

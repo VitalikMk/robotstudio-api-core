@@ -1,6 +1,65 @@
 using RobotStudioApiCore;
 
 const string token = "test-secret";
+const string lifecycleId = "00112233445566778899aabbccddeeff";
+var copyJson = """{"requestId":"00112233445566778899aabbccddeeff","stationId":"s","expectedStationFile":null,"name":"CopyA"}""";
+var openJson = """{"requestId":"00112233445566778899aabbccddeeff","stationFile":"C:\\test\\API_Core_Test_a.rsstn","expectedSha256":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","acknowledgeControllerStartup":true}""";
+var copy = StationLifecycleRequest.Parse("/api/station/copy", copyJson);
+if (copy.ExpectedStationFile != null || copy.Name != "CopyA" || copy.RequestId != lifecycleId)
+    throw new Exception("Unsaved station lifecycle precondition parsing failed");
+StationLifecycleRequest.Parse("/api/station/save-as", copyJson.Replace("null", "\"C:\\\\test\\\\a.rsstn\""));
+StationLifecycleRequest.Parse("/api/station/open", openJson);
+foreach (var (route, json) in new[]
+{
+    ("/api/station/open", openJson.Replace("true", "false")),
+    ("/api/station/open", openJson.Replace(",\"acknowledgeControllerStartup\":true", "")),
+    ("/api/station/open", openJson.Replace("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "invalid")),
+    ("/api/station/copy", copyJson.Replace("\"CopyA\"", "\"../station\"")),
+    ("/api/station/copy", copyJson.Replace("\"CopyA\"", "\"ST_Palletizing_80.rsstn\"")),
+    ("/api/station/copy", copyJson.Replace("\"expectedStationFile\":null,", "")),
+    ("/api/station/copy", copyJson.Replace("\"stationId\":\"s\"", "\"stationId\":\"s\",\"stationId\":\"other\"")),
+    ("/api/station/copy", copyJson.Replace("\"name\":\"CopyA\"", "\"name\":\"CopyA\",\"overwrite\":true")),
+    ("/api/station/copy", copyJson.Replace(lifecycleId, lifecycleId.ToUpperInvariant()))
+})
+{
+    try { StationLifecycleRequest.Parse(route, json); throw new Exception("Invalid station lifecycle request accepted"); }
+    catch (FormatException) { }
+}
+var lifecycleJobs = new JobStore(2, TimeSpan.FromHours(1));
+var copyFingerprint = StationLifecycleRequest.Fingerprint("/api/station/copy", copyJson);
+if (lifecycleJobs.Admit(lifecycleId, copyFingerprint, DateTimeOffset.UtcNow) != JobAdmission.Created ||
+    lifecycleJobs.Admit(lifecycleId, copyFingerprint, DateTimeOffset.UtcNow) != JobAdmission.Existing ||
+    lifecycleJobs.Admit(lifecycleId, StationLifecycleRequest.Fingerprint("/api/station/save-as", copyJson), DateTimeOffset.UtcNow) != JobAdmission.Conflict)
+    throw new Exception("Lifecycle cross-operation deduplication failed");
+foreach (var route in new[] { "/api/station/copy", "/api/station/save-as", "/api/station/open" })
+{
+    if (RequestPolicy.Check("POST", route, "127.0.0.1:8766", null, token, token) != 200 ||
+        RequestPolicy.Check("POST", route, "127.0.0.1:8766", null, null, token) != 401 ||
+        RequestPolicy.Check("GET", route, "127.0.0.1:8766", null, token, token) != 405)
+        throw new Exception("Lifecycle request policy failed");
+}
+if (RequestPolicy.Check("GET", "/api/projects", "127.0.0.1:8766", null, token, token) != 200 ||
+    RequestPolicy.Check("POST", "/api/projects", "127.0.0.1:8766", null, token, token) != 405)
+    throw new Exception("Project inventory policy failed");
+Console.WriteLine("Passed station lifecycle validation, admission and policy cases.");
+var testPathRoot = Path.Combine(Path.GetTempPath(), "api-core-path-policy");
+var allowedTestFile = Path.Combine(testPathRoot, "001", "API_Core_Test_CopyA.rsstn");
+if (TestStationFilePolicy.Validate(testPathRoot, allowedTestFile) != Path.GetFullPath(allowedTestFile))
+    throw new Exception("Allowed test station destination rejected");
+foreach (var path in new[]
+{
+    Path.Combine(testPathRoot + "_neighbor", "API_Core_Test_a.rsstn"),
+    Path.Combine(testPathRoot, "..", "API_Core_Test_a.rsstn"),
+    Path.Combine(testPathRoot, "ST_Palletizing_80.rsstn"),
+    Path.Combine(testPathRoot, "API_Core_Test_a.rslib"),
+    Path.Combine(testPathRoot, "API_Core_Test_a:stream.rsstn"),
+    "API_Core_Test_relative.rsstn"
+})
+{
+    try { TestStationFilePolicy.Validate(testPathRoot, path); throw new Exception("Unsafe test station path accepted"); }
+    catch (ArgumentException) { }
+}
+Console.WriteLine("Passed test station destination boundary cases.");
 var cases = new (string Method, string Route, string Host, string? Origin, string? Supplied, int Expected)[]
 {
     ("GET", "/api/status", "127.0.0.1:8766", null, token, 200),
