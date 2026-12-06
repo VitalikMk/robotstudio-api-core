@@ -10,21 +10,41 @@ $headers = @{ 'X-RobotStudio-Token' = (Get-Content -Raw -LiteralPath $tokenFile)
 function Get-Status {
     Invoke-RestMethod "$base/api/status" -Headers $headers -TimeoutSec 5
 }
+function Submit-Scene([string]$route, [hashtable]$payload) {
+    $requestId = [guid]::NewGuid().ToString('N')
+    $writeHeaders = @{} + $headers
+    $writeHeaders['X-RobotStudio-Request-Id'] = $requestId
+    # One submission only. A timeout does not authorize another ID or another write.
+    $accepted = Invoke-RestMethod "$base$route" -Method Post -Headers $writeHeaders -ContentType 'application/json' -Body ($payload | ConvertTo-Json -Compress) -TimeoutSec 10
+    if ($accepted.jobId -cne $requestId) { throw "Unexpected job ID; inspect $requestId before any retry." }
+    $deadline = (Get-Date).AddSeconds(25)
+    do {
+        $job = Invoke-RestMethod "$base/api/jobs/$requestId" -Headers $headers -TimeoutSec 5
+        if ($job.status -in @('done', 'failed')) { return $job }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
+    throw "Job $requestId is still pending; inspect it before any retry."
+}
 function Send-Scene([string]$route, [hashtable]$payload) {
-    Invoke-RestMethod "$base$route" -Method Post -Headers $headers -ContentType 'application/json' -Body ($payload | ConvertTo-Json -Compress) -TimeoutSec 25
+    $job = Submit-Scene $route $payload
+    if ($job.status -ne 'done' -or $job.outcomeUncertain) { throw "Job $($job.jobId) failed at $($job.stage); inspect actual state." }
+    return $job.result
 }
 function Expect-Rejection([string]$route, [hashtable]$payload, [int]$expected) {
-    try { $null = Send-Scene $route $payload }
+    try {
+        $job = Submit-Scene $route $payload
+        if ($expected -eq 409 -and $job.status -eq 'failed' -and -not $job.outcomeUncertain) { return }
+    }
     catch {
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq $expected) { return }
         throw
     }
-    throw "Expected HTTP $expected from $route; inspect the station before any retry."
+    throw "Expected rejection from $route; inspect the station before any retry."
 }
 
 $status = Get-Status
 $testRoot = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'RobotStudioApiCore\TestStations')).TrimEnd('\') + '\'
-if (-not $status.stationFile -or -not $status.stationId -or
+if ($status.mutationProtocolVersion -ne 2 -or -not $status.journalAvailable -or -not $status.stationFile -or -not $status.stationId -or
     $status.stationId -cne $ExpectedStationId -or
     [IO.Path]::GetFullPath($status.assemblyPath) -ine [IO.Path]::GetFullPath($ExpectedAssemblyPath) -or
     -not [IO.Path]::GetFullPath($status.stationFile).StartsWith($testRoot, [StringComparison]::OrdinalIgnoreCase) -or

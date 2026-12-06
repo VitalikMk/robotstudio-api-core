@@ -48,7 +48,7 @@ After registration, each binding is explicitly initialized with public SDK
 PropertyBinding.Update(). A successful POST confirms Attach.Parent resolves to
 ToolBody and both action Child properties resolve to Product (null when omitted),
 without starting simulation or setting Execute. If initialization does not match,
-creation returns 409 and rolls back. GET does not repair or migrate assemblies
+creation fails its job and rolls back. GET does not repair or migrate assemblies
 created by earlier versions; manually edited configurations are only observed.
 
 Signals start at 0. diEnabled is a persistent DigitalInput; diGrip and diRelease
@@ -70,8 +70,9 @@ execution operation in this phase.
 
 ## Responses, errors and persistence
 
-GET returns 200 with `{stationId,grippers}`. POST returns 200 with
-`{stationId,gripper,saved:false}` using the same gripper representation. Each entry
+GET returns 200 with `{stationId,grippers}`. POST requires
+`X-RobotStudio-Request-Id` and returns 202 under [persistent jobs](jobs.md), with
+done result `{stationId,gripper,saved:false}` using the same gripper representation. Each entry
 has gripperId, name, schema (`abb-attacher-detacher-v1`), toolId, taskId, bodyId,
 nullable productId, holdingProduct and executionApiAvailable=false. The component
 and children expose componentId, name, codeBehindStatus, properties and signals.
@@ -91,19 +92,12 @@ tool association, bindings and connections are saved by POST station/save or
 RobotStudio Save; neither operation saves controller RAPID. Library load is
 asynchronous and preconditions are rechecked before editing the station.
 
-400: invalid body. 401/403: existing token/host/origin policy. 405: unsupported
-method. 409: missing/stale/protected station, active simulator, mapping/state/tool/
-product/name conflict, missing ABB libraries or incompatible interfaces/nonzero
-initial signals. 500: unexpected SDK failure. 503: queue full or timeout. Errors
-are `{error:string}`. The shared UI queue serializes operations; manual edits can
-still intervene during library loading. There is no request ID/replay cache:
-repeating an occupied name/tool returns 409. After timeout, 500 or lost response,
-inspect GET and actual station state before any new mutation; work may have
-completed after the caller timed out. Undo/manual deletion can free a name/tool.
-
-Existing endpoints are unchanged. Strict clients must account for the new route
-and representation. API Core owns this HTTP contract; ABB's model is authoritative
-for component properties, signals, bindings and attachments.
+Invalid bodies/request IDs give HTTP 400. Station, mapping, state, tool, product,
+name or installed-library conflicts fail the admitted job. Unexpected SDK failures
+record stage and possible effects. HTTP auth/method/admission errors, replay,
+restart recovery and read-only reconciliation follow [jobs.md](jobs.md). Manual
+edits can intervene during library loading. Undo or deletion does not reset IDs.
+API Core owns this HTTP contract; ABB's model is authoritative for component state.
 
 Public SDK references: [SmartComponent](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.SmartComponent.html),
 [PropertyBinding](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.PropertyBinding.html),

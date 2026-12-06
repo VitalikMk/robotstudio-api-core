@@ -21,7 +21,7 @@ public static partial class Bridge
                 throw new SceneConflictException("Station save requires confirmed stopped RAPID for every station controller");
         }
         var wasDirty = station.IsDirty;
-        if (wasDirty) station.Save();
+        if (wasDirty) { MutationStage("save-station", true); station.Save(); }
         if (station.IsDirty || !ReferenceEquals(Station.ActiveStation, station))
             throw new InvalidOperationException("Station save outcome must be inspected");
         file.Refresh();

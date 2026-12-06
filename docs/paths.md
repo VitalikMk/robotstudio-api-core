@@ -44,21 +44,18 @@ must resolve uniquely in that task and workobject; robot-held or unprogrammed
 workobjects are rejected. Undefined target configurations are accepted for static
 structure inspection only. Simulator inactivity does not prove RAPID is stopped.
 
-Success is HTTP 200 with `{stationId,path,saved:false}` using the GET representation.
-One Undo step creates the path and all instructions; SDK failure rolls it back.
-The path has `Synchronize=false`. Targets remain unchanged. The station is not saved.
-Undo is available through RobotStudio, not an HTTP endpoint. Neither reachability
-nor collision clearance is validated.
+POST uses the [persistent job protocol](jobs.md): supply
+`X-RobotStudio-Request-Id`, receive 202, then poll for a done job whose result is
+`{stationId,path,saved:false}` using the GET representation. One Undo step creates
+the path and instructions; SDK failure rolls it back. Synchronize=false, targets
+unchanged, no automatic save, reachability or collision validation.
 
-400 means invalid body; 401/403 retain existing token/host/origin rules; 405 means
-unsupported method. 409 means no active station, stale station ID, protected
-station, busy simulator, task/robot/target/tool/workobject conflict, invalid or
-occupied name, or an incompatible Move template. 503 means queue full or timeout;
-500 means an unexpected operation/read failure. Errors use `{error:string}`.
-Operations run serially on the UI thread, without optimistic concurrency against
-manual edits. There is no request ID or replay cache: another POST with an occupied
-name returns 409. After timeout, 500 or lost response, inspect GET and the station
-before any further mutation. Undo or manual deletion can free a name for reuse.
+Invalid bodies give HTTP 400. Station/mapping/tool/target/template/name conflicts
+become failed jobs, without uncertainty when rejected before mutation. Unexpected
+SDK failures record their stage and possible effects. Authentication/method policy
+and job admission errors follow jobs.md. API work is serialized, but manual edits
+can intervene. Undo/deletion does not reset a request ID; inspect the retained job
+and exact model IDs before submitting any new operation.
 
 SDK references: [RsPathProcedure](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.RsPathProcedure.html),
 [RsMoveInstruction](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.RsMoveInstruction.html).

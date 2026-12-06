@@ -2,7 +2,7 @@
 
 For snapshots to a new test file, Save As, project inventory and opening a saved
 test station, see [station lifecycle](station-lifecycle.md). Those are separate
-operations; this route's existing contract is unchanged.
+operations. All POST routes use the [persistent job protocol](jobs.md).
 
 `POST /api/station/save` persists the active station model to its existing `.rsstn`
 file using public ABB `Project.Save()`. This is a disk write, not an Undo step.
@@ -24,18 +24,17 @@ writable. Simulator must be Init, Ready or Stopped. Every station controller mus
 be observable through PC SDK with RAPID Stopped; no motor-state change is made.
 No controller means that this controller precondition is vacuously satisfied.
 
-200: `{stationId,stationFile,saved:true,stationDirty:false,wasDirty,controllerDataSaved:false}`.
+Supply `X-RobotStudio-Request-Id`. Admission returns 202; a done job has result
+`{stationId,stationFile,saved:true,stationDirty:false,wasDirty,controllerDataSaved:false}`.
 The handler calls Save only when dirty and checks the resulting station state and
 file existence. No full reopen/content verification is implied. A clean station
 returns success with wasDirty=false and performs no Save call. Other open projects
 and their unsaved data are not included.
 
-400: invalid body/media type/size. 409: no/stale station, protected station, file
-mismatch/missing/read-only, active simulator, unavailable or non-stopped controller.
-401/403 retain token/host/origin policy; other methods return 405. 503 means queue
-full or timeout; 500 means unexpected save/read failure. Errors are `{error:string}`.
-After timeout/500/lost response inspect stationDirty and the actual file before
-retrying; disk writes cannot be rolled back by this endpoint. There is no request
-ID, replay cache or file-version concurrency check. Requests are serialized on the
-UI thread. Repeated saves can persist intervening manual edits; station/path checks
-do not prove which edits the user intended to save.
+Invalid body/media type/size or missing request ID gives HTTP 400. Station,
+file, simulator and controller precondition conflicts fail the admitted job.
+Authentication/method/queue/journal admission errors, persistent replay, recovery
+and read-only reconciliation follow [jobs.md](jobs.md). A save cannot be rolled
+back. An identical request ID never saves intervening edits a second time; saving
+new edits requires a new operation ID after checking the intended station/path.
+There is no file-version concurrency check against manual edits.

@@ -49,6 +49,7 @@ public static partial class Bridge
             return matches[0];
         }).ToArray();
 
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create path");
         try
         {

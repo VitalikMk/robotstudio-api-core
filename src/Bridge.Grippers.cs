@@ -119,6 +119,7 @@ public static partial class Bridge
     private static async Task<object> CreateGripper(Station station, GripperRequest request)
     {
         ValidateGripper(station, request);
+        MutationStage("load-gripper-primitives", true);
         var attach = await LoadGripperPrimitive("Attacher");
         var detach = await LoadGripperPrimitive("Detacher");
         var gripGate = await LoadGripperPrimitive("LogicGate");
@@ -126,6 +127,7 @@ public static partial class Bridge
         if (!ReferenceEquals(Station.ActiveStation, station)) throw new SceneConflictException("Active station changed during library load");
         var (_, body, product) = ValidateGripper(station, request);
         var attachmentsBefore = station.Attachments.Select(a => a.UniqueId).ToHashSet();
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: prepare Smart Component gripper");
         try
         {

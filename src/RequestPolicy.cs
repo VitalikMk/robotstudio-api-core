@@ -18,17 +18,18 @@ internal static class RequestPolicy
         if (route == "/api/projects") return method == "GET" ? 200 : 405;
         if (route == "/api/controllers/state") return method == "GET" ? 200 : 405;
         if (method == "GET" && route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/controllers" or "/api/library/robotware") return 200;
-        if (method == "GET" && (route == "/api/library/robots" || IsJobRoute(route) || IsJointsRoute(route))) return 200;
+        if (method == "GET" && (route == "/api/library/robots" || IsJobRoute(route) || IsJobStateRoute(route) || IsJointsRoute(route))) return 200;
         if (method == "POST" && route == "/api/robots") return 200;
         if (method == "POST" && route is "/api/simulation/start" or "/api/simulation/stop") return 200;
         if (method == "POST" && route == "/api/station/create-test") return 200;
         if (method == "POST" && route is "/api/parts/box" or "/api/parts/move" or "/api/parts/delete") return 200;
-        if (route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/simulation/start" or "/api/simulation/stop" or "/api/station/create-test" or "/api/parts/box" or "/api/parts/move" or "/api/parts/delete" or "/api/library/robots" or "/api/robots" or "/api/controllers" or "/api/library/robotware" || IsJobRoute(route) || IsJointsRoute(route)) return 405;
+        if (route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/simulation/start" or "/api/simulation/stop" or "/api/station/create-test" or "/api/parts/box" or "/api/parts/move" or "/api/parts/delete" or "/api/library/robots" or "/api/robots" or "/api/controllers" or "/api/library/robotware" || IsJobRoute(route) || IsJobStateRoute(route) || IsJointsRoute(route)) return 405;
         return 404;
     }
 
     internal static bool IsJobRoute(string route) => route.StartsWith("/api/jobs/", StringComparison.Ordinal) &&
         Guid.TryParseExact(route[10..], "N", out _) && route[10..] == route[10..].ToLowerInvariant();
+    internal static bool IsJobStateRoute(string route) => route.EndsWith("/state", StringComparison.Ordinal) && IsJobRoute(route[..^6]);
     internal static bool IsJointsRoute(string route)
     {
         const string prefix = "/api/robots/", suffix = "/joints";

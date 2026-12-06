@@ -29,7 +29,7 @@ Frame names must be unique case-insensitively among station modelling frames.
 `GET` returns `{stationId,units,frames}`. Each frame has `frameId`, `name`,
 `parentId` (nullable), and `pose: {reference:"world",translation,rotation}`.
 This includes existing modelling frames, not workobject/tool/target transforms.
-`POST` returns `{stationId,frameId,name,pose,saved:false}`.
+`POST` uses [persistent jobs](jobs.md); its done result is `{stationId,frameId,name,pose,saved:false}`.
 
 ## Fixed workobjects
 
@@ -58,7 +58,7 @@ task. Each entry has `workobjectId`, `name`, `taskId`, `robotId` (nullable),
 `robotHold`, `userFrameProgrammed`, `synchronize`, `userFrame` (world pose),
 `objectFrame` (relative to user), and `worldObjectFrame` (world pose).
 Reads may include held/moving workobjects; the poses are model snapshots, not
-verified controller state. `POST` returns `{stationId,workobject,saved:false}`.
+verified controller state. `POST` uses [persistent jobs](jobs.md); its done result is `{stationId,workobject,saved:false}`.
 
 For the example above, a fixed object frame should have world origin
 `[0.5,0.3,0.1]`: the user frame rotates its local X offset into world Y.
@@ -91,14 +91,13 @@ GUID fields allow conventional GUID forms up to 38 characters. Frame names are
 nonempty strings up to 128 characters; workobject names up to 32. No pagination:
 GET returns the full current SDK enumeration without stable ordering.
 
-Success is HTTP 200. No active station, stale IDs, protected station, active
-simulator, unknown/running controller, unavailable reference, or duplicate/invalid
-SDK name gives 409. Existing token/host/origin policy gives 401/403; unsupported
-methods 405; queue capacity or timeout 503; unexpected SDK failures 500. Errors
-use `{error:string}`. Each creation is one Undo step with rollback on failure;
-nothing is saved automatically. There is no request ID/replay cache for these
-routes. After a lost response/timeout, read back names, IDs and poses before
-retrying. The UI queue serializes API requests, not manual edits. Save separately.
+All POST routes require `X-RobotStudio-Request-Id`, return 202 and place success
+payloads in job.result. Missing/stale/protected station, active simulator,
+unavailable/running controller, unavailable reference or duplicate/invalid name
+becomes a failed job. HTTP validation/admission errors, replay, restart recovery
+and read-only state reconciliation follow [jobs.md](jobs.md). GET succeeds with
+200 (no station gives 409). Each creation remains one Undo step with rollback;
+save separately. The UI queue serializes API requests, not manual edits.
 
 These are opt-in routes. Target requests without the new field retain world
 interpretation; existing target response shapes are unchanged. Strict clients

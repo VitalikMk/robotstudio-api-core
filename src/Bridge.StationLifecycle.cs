@@ -1,9 +1,6 @@
 using ABB.Robotics.RobotStudio;
 using ABB.Robotics.RobotStudio.Stations;
 using System.IO;
-using System.Net;
-using System.Text;
-using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
@@ -47,70 +44,6 @@ public static partial class Bridge
         timestampUtc = DateTimeOffset.UtcNow
     };
 
-    private static async Task HandleStationLifecycle(HttpListenerContext context, string route)
-    {
-        var http = context.Request;
-        if (http.ContentLength64 <= 0 || http.ContentLength64 > 4096 ||
-            !string.Equals(http.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
-        { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
-        StationLifecycleRequest request;
-        string json;
-        try
-        {
-            using var reader = new StreamReader(http.InputStream, Encoding.UTF8, false);
-            json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            request = StationLifecycleRequest.Parse(route, json);
-        }
-        catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
-        { await Reply(context, 400, new { error = "Invalid station lifecycle request" }); return; }
-        var fingerprint = StationLifecycleRequest.Fingerprint(route, json);
-        var existing = Jobs.Existing(request.RequestId, fingerprint);
-        if (existing != null)
-        {
-            if (existing == JobAdmission.Existing) await Reply(context, 202, new { jobId = request.RequestId });
-            else await Reply(context, 409, new { error = "Request ID reused with different operation or body" });
-            return;
-        }
-        if (Interlocked.Increment(ref pending) > QueueLimit)
-        {
-            Interlocked.Decrement(ref pending);
-            await Reply(context, 503, new { error = "Queue full" }); return;
-        }
-        var admission = Jobs.Admit(request.RequestId, fingerprint, DateTimeOffset.UtcNow);
-        if (admission != JobAdmission.Created)
-        {
-            Interlocked.Decrement(ref pending);
-            if (admission == JobAdmission.Existing) await Reply(context, 202, new { jobId = request.RequestId });
-            else await Reply(context, admission == JobAdmission.Conflict ? 409 : 503,
-                new { error = admission == JobAdmission.Conflict ? "Request ID reused with different operation or body" : "Job capacity full" });
-            return;
-        }
-        Queue.Enqueue((route, new SceneRequest("", null, null, null, null, null, Lifecycle: request), null, null, null, null));
-        await Reply(context, 202, new { jobId = request.RequestId });
-    }
-
-    private static async Task RunStationLifecycle(string route, StationLifecycleRequest request)
-    {
-        Jobs.Start(request.RequestId);
-        bool invoked = false;
-        try
-        {
-            object result = route == "/api/station/open"
-                ? await OpenStation(request, () => invoked = true)
-                : SaveStationToNewFile(route, request, () => invoked = true);
-            Jobs.Finish(request.RequestId, result, null, false, DateTimeOffset.UtcNow);
-        }
-        catch (SceneConflictException ex) when (!invoked)
-        { Jobs.Finish(request.RequestId, null, ex.Message, false, DateTimeOffset.UtcNow); }
-        catch
-        {
-            Jobs.Finish(request.RequestId, null, invoked
-                ? "Station lifecycle operation may have taken effect; inspect projects and test files before retry"
-                : "Station lifecycle preconditions or file access failed; inspect projects and test files",
-                invoked, DateTimeOffset.UtcNow);
-        }
-    }
-
     private static void RequireInactiveSimulator()
     {
         if (Simulator.State is not (SimulationState.Init or SimulationState.Ready or SimulationState.Stopped))
@@ -131,7 +64,7 @@ public static partial class Bridge
         }
         var originalFile = station.FileInfo?.FullName;
         var originalDirty = station.IsDirty;
-        // A request-owned directory also prevents an expired job from overwriting its prior result.
+        // Request-owned files remain protected even if journal data is lost outside the API.
         var directory = Path.Combine(TestStationRoot, request.RequestId);
         var destination = Path.Combine(directory, "API_Core_Test_" + request.Name + ".rsstn");
         RequireLocalTestPath(destination);
@@ -140,6 +73,7 @@ public static partial class Bridge
         markInvoked();
         Directory.CreateDirectory(directory);
         if (File.Exists(destination) || Directory.Exists(destination)) throw new IOException("Destination exists");
+        MutationStage(route == "/api/station/copy" ? "save-copy" : "save-as", true);
         if (route == "/api/station/copy") station.SaveCopyAs(destination, false);
         else station.SaveAs(destination);
         if (!ReferenceEquals(Station.ActiveStation, station) || !File.Exists(destination))
@@ -151,6 +85,7 @@ public static partial class Bridge
         }
         else if (!string.Equals(station.FileInfo?.FullName, destination, StringComparison.OrdinalIgnoreCase) || station.IsDirty)
             throw new InvalidOperationException("Save As did not update station file");
+        MutationStage("hash-saved-file");
         return new
         {
             stationId = station.UniqueId.ToString(), operation = route, stationFile = destination,
@@ -176,7 +111,9 @@ public static partial class Bridge
         var station = await Station.LoadAsync(path, false);
         if (Project.OpenProjects.Count != 1 || !Project.OpenProjects.Contains(station))
             throw new InvalidOperationException("Open project set changed during load");
+        MutationStage("activate-loaded-station", true);
         Project.ActiveProject = station;
+        MutationStage("open-loaded-station-view", true);
         OpenTestStationView(station);
         return new
         {

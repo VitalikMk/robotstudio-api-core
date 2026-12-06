@@ -17,11 +17,14 @@ public static partial class Bridge
         }
         if (station.GraphicComponents.Any(c => string.Equals(c.Name, request.Name, StringComparison.OrdinalIgnoreCase)))
             throw new SceneConflictException("Part name is already used at station root");
+        MutationStage("begin-primitive-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create primitive part");
         try
         {
+            MutationStage("create-primitive-part", true);
             var part = new Part { Name = request.Name };
             station.GraphicComponents.Add(part);
+            MutationStage("create-solid-geometry", true);
             var body = request.Shape switch
             {
                 "box" when request.Size is { } size => Body.CreateSolidBox(Matrix4.Identity, new Vector3(size)),
@@ -29,8 +32,10 @@ public static partial class Bridge
                 "sphere" when request.Radius is { } radius => Body.CreateSolidSphere(new Vector3(0, 0, 0), radius),
                 _ => throw new InvalidOperationException("Invalid validated primitive")
             };
+            MutationStage("add-primitive-body", true);
             part.Bodies.Add(body);
             part.Transform.GlobalMatrix = new Matrix4(new Vector3(request.Translation), new Vector3(request.Rotation));
+            MutationStage("verify-primitive");
             if (!part.HasGeometry) throw new InvalidOperationException("Primitive geometry was not created");
             var response = new { stationId = station.UniqueId, objectId = part.UniqueId, name = part.Name,
                 shape = request.Shape, translation = request.Translation, rotation = request.Rotation, saved = false };

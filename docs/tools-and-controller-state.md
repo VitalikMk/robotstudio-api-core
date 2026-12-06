@@ -86,20 +86,18 @@ Tooldata stores the associated body ID as a project attribute. The active tool,
 existing tooldata, targets, controller data and robot axes are not changed.
 SDK failure rolls the entire Undo step back. The station is not saved.
 
-Success is 200 with `{stationId,tool,saved:false}` using the GET representation.
-Invalid JSON/body/limits return 400; stale/missing station, protected station,
-name/task/robot/flange conflicts or unavailable/running/motors-on controller
-return 409. 401/403/405/500/503 follow existing API behavior and `{error:string}`.
-There is no request ID/replay cache. Repeating an occupied name or occupied flange
-returns 409. After timeout, 500 or a lost response inspect tools, objects and
-attachments before any retry. Undo/manual edits can free names and change state.
-No API tool-edit/delete operation is added; use RobotStudio Undo for this stage.
+POST requires `X-RobotStudio-Request-Id` and uses [persistent jobs](jobs.md): 202,
+then a done result `{stationId,tool,saved:false}`. Invalid bodies give HTTP 400;
+station/task/name/flange/controller conflicts become failed jobs, without
+uncertainty when rejected before mutation. SDK failures retain their stage and
+possible effects. Inspect tools, objects and attachments for uncertain outcomes.
+Undo/manual edits do not reset a request ID. No tool-edit/delete operation is added.
 
 ## Tool selection in paths
 
 `POST /api/paths` now accepts optional `toolId`, a GUID from GET tools in the same
 robot task. Omitted means unique tool0, preserving prior requests. Explicit null
-or invalid GUID returns 400; absent/foreign-task/non-robot-held tool returns 409.
+or invalid GUID returns 400; absent/foreign-task/non-robot-held tool fails the admitted job.
 Instructions use that tool's RAPID name. GET path instruction arguments expose
 the actual Tool argument. Workobject resolution uses the public GetWObjArgument
 SDK method. Other [path semantics](paths.md) remain unchanged. Clients that reject

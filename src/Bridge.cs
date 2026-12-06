@@ -20,8 +20,10 @@ public static partial class Bridge
     private sealed class SceneConflictException(string message) : Exception(message) { }
     private const string Prefix = "http://127.0.0.1:8766/";
     private const int QueueLimit = 20;
-    private static readonly ConcurrentQueue<(string Route, SceneRequest? Scene, TaskCompletionSource<object>? Result, RobotImportRequest? Robot, string? Library, SimulationRequest? Simulation)> Queue = new();
-    private static readonly JobStore Jobs = new(64, TimeSpan.FromHours(1));
+    private sealed record WorkItem(string Route, TaskCompletionSource<object>? Result = null, MutationRequest? Mutation = null, string? StateJobId = null);
+    private static readonly ConcurrentQueue<WorkItem> Queue = new();
+    private static readonly JobStore Jobs = new(10000, TimeSpan.MaxValue, Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RobotStudioApiCore", "Jobs"));
     private static readonly string PackageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABB", "DistributionPackages2");
     private static readonly Dictionary<string, (Station Station, Part Part)> ManagedParts = new();
     private static System.Windows.Forms.Timer? timer;
@@ -79,8 +81,8 @@ public static partial class Bridge
             if (RequestPolicy.IsJobRoute(route))
             {
                 var job = Jobs.Get(route[10..]);
-                if (job == null) await Reply(context, 404, new { error = "Job not found" });
-                else await Reply(context, 200, new { jobId = job.JobId, status = job.Status, result = job.Result, error = job.Error, outcomeUncertain = job.OutcomeUncertain });
+                if (job == null) await Reply(context, Jobs.PersistenceError == null ? 404 : 503, new { error = Jobs.PersistenceError ?? "Job not found" });
+                else await Reply(context, 200, JobRepresentation(job));
                 return;
             }
             if (route == "/api/library/robots")
@@ -101,110 +103,13 @@ public static partial class Bridge
                 { await Reply(context, 500, new { error = "RobotWare catalog unavailable" }); }
                 return;
             }
-            if (route == "/api/robots")
+            if (request.HttpMethod == "POST")
             {
-                if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
-                    !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
-                { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
-                RobotImportRequest import;
-                string json;
-                try
-                {
-                    using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
-                    json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                    import = RobotImportRequest.Parse(json);
-                }
-                catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
-                { await Reply(context, 400, new { error = "Invalid robot import request" }); return; }
-                string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
-                var existing = Jobs.Existing(import.RequestId, fingerprint);
-                if (existing != null)
-                {
-                    if (existing == JobAdmission.Existing) await Reply(context, 202, new { jobId = import.RequestId });
-                    else await Reply(context, 409, new { error = "Request ID reused with different body" });
-                    return;
-                }
-                RobotModel? model;
-                try { model = RobotCatalog.Find(PackageRoot).SingleOrDefault(x => x.Model == import.Model); }
-                catch { await Reply(context, 500, new { error = "Robot catalog unavailable" }); return; }
-                if (model == null) { await Reply(context, 404, new { error = "Robot model not found" }); return; }
-                if (Interlocked.Increment(ref pending) > QueueLimit)
-                {
-                    Interlocked.Decrement(ref pending);
-                    await Reply(context, 503, new { error = "Queue full" }); return;
-                }
-                var admission = Jobs.Admit(import.RequestId, fingerprint, DateTimeOffset.UtcNow);
-                if (admission != JobAdmission.Created)
-                {
-                    Interlocked.Decrement(ref pending);
-                    if (admission == JobAdmission.Existing) await Reply(context, 202, new { jobId = import.RequestId });
-                    else await Reply(context, admission == JobAdmission.Conflict ? 409 : 503, new { error = admission == JobAdmission.Conflict ? "Request ID reused with different body" : "Job capacity full" });
-                    return;
-                }
-                Queue.Enqueue((route, null, null, import, model.LibraryFile, null));
-                await Reply(context, 202, new { jobId = import.RequestId });
+                await HandleMutation(context, route);
                 return;
             }
-            if (route is "/api/simulation/start" or "/api/simulation/stop")
-            {
-                if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
-                    !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
-                { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
-                SimulationRequest simulation;
-                string json;
-                try
-                {
-                    using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
-                    json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                    simulation = SimulationRequest.Parse(json);
-                }
-                catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
-                { await Reply(context, 400, new { error = "Invalid simulation request" }); return; }
-                string fingerprint = SimulationRequest.Fingerprint(route, json);
-                var existing = Jobs.Existing(simulation.RequestId, fingerprint);
-                if (existing != null)
-                {
-                    if (existing == JobAdmission.Existing) await Reply(context, 202, new { jobId = simulation.RequestId });
-                    else await Reply(context, 409, new { error = "Request ID reused with different operation or body" });
-                    return;
-                }
-                if (Interlocked.Increment(ref pending) > QueueLimit)
-                {
-                    Interlocked.Decrement(ref pending);
-                    await Reply(context, 503, new { error = "Queue full" }); return;
-                }
-                var admission = Jobs.Admit(simulation.RequestId, fingerprint, DateTimeOffset.UtcNow);
-                if (admission != JobAdmission.Created)
-                {
-                    Interlocked.Decrement(ref pending);
-                    if (admission == JobAdmission.Existing) await Reply(context, 202, new { jobId = simulation.RequestId });
-                    else await Reply(context, admission == JobAdmission.Conflict ? 409 : 503, new { error = admission == JobAdmission.Conflict ? "Request ID reused with different operation or body" : "Job capacity full" });
-                    return;
-                }
-                Queue.Enqueue((route, null, null, null, null, simulation));
-                await Reply(context, 202, new { jobId = simulation.RequestId });
-                return;
-            }
-            if (StationLifecycleRequest.IsRoute(route))
-            {
-                await HandleStationLifecycle(context, route);
-                return;
-            }
-            SceneRequest? scene = null;
-            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" or "/api/workobjects" or "/api/frames" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
-            {
-                if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
-                    !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
-                { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
-                try
-                {
-                    using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
-                    string json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                    scene = SceneRequestParser.Parse(route, json);
-                }
-                catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
-                { await Reply(context, 400, new { error = "Invalid scene request" }); return; }
-            }
+            if (RequestPolicy.IsJobStateRoute(route) && Jobs.Get(route[10..^6]) == null)
+            { await Reply(context, Jobs.PersistenceError == null ? 404 : 503, new { error = Jobs.PersistenceError ?? "Job not found" }); return; }
             if (Interlocked.Increment(ref pending) > QueueLimit)
             {
                 Interlocked.Decrement(ref pending);
@@ -212,7 +117,7 @@ public static partial class Bridge
                 return;
             }
             var result = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Queue.Enqueue((route, scene, result, null, null, null));
+            Queue.Enqueue(new(route, result, StateJobId: RequestPolicy.IsJobStateRoute(route) ? route[10..^6] : null));
             try
             {
                 var response = await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -223,17 +128,11 @@ public static partial class Bridge
                 result.TrySetCanceled();
                 await Reply(context, 503, new { error = "Request timed out; inspect actual state before any retry" });
             }
-            catch (InvalidOperationException) when (route == "/api/station/create-test")
-            { await Reply(context, 409, new { error = "Test station requires no open projects and an inactive simulator" }); }
             catch (NoActiveStationException)
             { await Reply(context, 409, new { error = "No active station" }); }
             catch (SceneConflictException ex)
             { await Reply(context, 409, new { error = ex.Message }); }
-            catch { await Reply(context, 500, new { error = route == "/api/station/create-test"
-                ? "Test station creation failed; inspect actual state and files before retry"
-                : scene != null
-                ? "Scene operation failed; inspect actual state before retry"
-                : route == "/api/controllers" ? "Virtual controller inventory failed" : "Station read failed" }); }
+            catch { await Reply(context, 500, new { error = "Station read failed" }); }
         }
         catch { context.Response.Abort(); }
     }
@@ -244,61 +143,15 @@ public static partial class Bridge
         busy = true;
         try
         {
-            if (item.Scene?.Lifecycle is { } lifecycle)
+            if (item.Mutation is { } mutation)
             {
-                await RunStationLifecycle(item.Route, lifecycle);
-                return;
-            }
-            if (item.Simulation != null)
-            {
-                bool invoked = false;
-                Jobs.Start(item.Simulation.RequestId);
-                try
-                {
-                    var simulationStation = Station.ActiveStation;
-                    if (simulationStation == null || simulationStation.UniqueId.ToString() != item.Simulation.StationId ||
-                        SynchronizationContext.Current == null || !SimulationRequest.IsAllowed(item.Route, Simulator.State.ToString()))
-                        throw new InvalidOperationException("Simulation preconditions failed");
-                    invoked = true;
-                    if (item.Route == "/api/simulation/start") await Simulator.StartAsync();
-                    else await Simulator.StopAsync();
-                    if (!ReferenceEquals(Station.ActiveStation, simulationStation))
-                        throw new InvalidOperationException("Active station changed during simulation operation");
-                    Jobs.Finish(item.Simulation.RequestId, new { stationId = item.Simulation.StationId,
-                        operation = item.Route, state = Simulator.State.ToString(), timeMilliseconds = Simulator.CurrentTime }, null, false, DateTimeOffset.UtcNow);
-                }
-                catch { Jobs.Finish(item.Simulation.RequestId, null, invoked ? "Simulation operation may have taken effect; inspect actual state" : "Simulation preconditions failed; inspect station and state", invoked, DateTimeOffset.UtcNow); }
-                return;
-            }
-            if (item.Robot != null)
-            {
-                bool started = false;
-                Jobs.Start(item.Robot.RequestId);
-                try
-                {
-                    var result = await ImportRobot(item.Robot, item.Library!, () => started = true);
-                    Jobs.Finish(item.Robot.RequestId, result, null, false, DateTimeOffset.UtcNow);
-                }
-                catch { Jobs.Finish(item.Robot.RequestId, null, started ? "Robot import may have partially changed the station; inspect it before retry" : "Robot import preconditions failed; inspect station and model", started, DateTimeOffset.UtcNow); }
+                await RunMutation(mutation);
                 return;
             }
             if (item.Result!.Task.IsCanceled) return;
-            if (item.Route == "/api/station/create-test")
+            if (item.StateJobId is { } stateId)
             {
-                if (Project.OpenProjects.Count != 0 || Project.ActiveProject != null || Simulator.State.ToString() is not ("Init" or "Ready" or "Stopped"))
-                    throw new InvalidOperationException("Close active projects and stop simulation before creating a test station");
-                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "RobotStudioApiCore", "TestStations");
-                Directory.CreateDirectory(directory);
-                string name = "API_Core_Test_" + Guid.NewGuid().ToString("N");
-                string path = Path.Combine(directory, name + ".rsstn");
-                if (File.Exists(path)) throw new IOException("Test station already exists");
-                var testStation = new Station(true);
-                testStation.SaveAs(path);
-                OpenTestStationView(testStation);
-                testStation.Save();
-                item.Result.TrySetResult(new { station = testStation.Name, stationFile = path,
-                    simulationState = Simulator.State.ToString(), note = "Empty test station with a graphical view; no virtual controller or motion created" });
+                item.Result.TrySetResult(ReadJobState(stateId));
                 return;
             }
             var station = Station.ActiveStation;
@@ -307,7 +160,8 @@ public static partial class Bridge
             else if (item.Route == "/api/status")
                 item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
-                    assemblyPath = typeof(Bridge).Assembly.Location, timestampUtc = DateTimeOffset.UtcNow });
+                    assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2,
+                    journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });
             else if (item.Route == "/api/simulation")
                 item.Result.TrySetResult(new { stationId = station?.UniqueId.ToString(), state = Simulator.State.ToString(),
                     timeMilliseconds = Simulator.CurrentTime, timestampUtc = DateTimeOffset.UtcNow });
@@ -328,49 +182,37 @@ public static partial class Bridge
                 }).ToArray();
                 item.Result.TrySetResult(new { stationId = station.UniqueId.ToString(), controllers });
             }
-            else if (item.Route == "/api/station/save")
-            {
-                if (station == null) throw new NoActiveStationException();
-                if (item.Scene?.Save is not { } saveRequest) throw new InvalidOperationException("Missing save request");
-                item.Result.TrySetResult(SaveStation(station, saveRequest));
-            }
             else if (item.Route == "/api/controllers/state")
             {
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(ReadControllerStates(station));
             }
-            else if (item.Route == "/api/parts/primitive")
-            {
-                if (station == null) throw new NoActiveStationException();
-                if (item.Scene?.Primitive is not { } primitive) throw new InvalidOperationException("Missing primitive request");
-                item.Result.TrySetResult(CreatePrimitive(station, primitive));
-            }
             else if (item.Route == "/api/grippers")
             {
                 if (station == null) throw new NoActiveStationException();
-                item.Result.TrySetResult(item.Scene?.Gripper is { } gripper ? await CreateGripper(station, gripper) : ReadGrippers(station));
+                item.Result.TrySetResult(ReadGrippers(station));
             }
             else if (item.Route == "/api/tools")
             {
                 if (station == null) throw new NoActiveStationException();
-                item.Result.TrySetResult(item.Scene?.Tool is { } tool ? CreateTool(station, tool) : ReadTools(station));
+                item.Result.TrySetResult(ReadTools(station));
             }
             else if (item.Route == "/api/paths")
             {
                 if (station == null) throw new NoActiveStationException();
-                item.Result.TrySetResult(item.Scene?.Path is { } path ? CreatePath(station, path) : ReadPaths(station));
+                item.Result.TrySetResult(ReadPaths(station));
             }
             else if (item.Route is "/api/workobjects" or "/api/frames")
             {
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(item.Route == "/api/frames"
-                    ? item.Scene?.Coordinate is { } frame ? CreateFrame(station, frame) : ReadFrames(station)
-                    : item.Scene?.Coordinate is { } wobj ? CreateWorkObject(station, wobj) : ReadWorkObjects(station));
+                    ? ReadFrames(station)
+                    : ReadWorkObjects(station));
             }
             else if (item.Route == "/api/targets")
             {
                 if (station == null) throw new NoActiveStationException();
-                item.Result.TrySetResult(item.Scene is { } target ? CreateTarget(station, target) : ReadTargets(station));
+                item.Result.TrySetResult(ReadTargets(station));
             }
             else if (RequestPolicy.IsJointsRoute(item.Route))
             {
@@ -384,11 +226,6 @@ public static partial class Bridge
             else
             {
                 if (station == null) throw new NoActiveStationException();
-                if (item.Scene != null)
-                {
-                    item.Result.TrySetResult(EditPart(station, item.Route, item.Scene));
-                    return;
-                }
                 var objects = station.GetAllObjects().OfType<GraphicComponent>().Select(o =>
                 {
                     var m = o.Transform.GlobalMatrix;
@@ -468,6 +305,7 @@ public static partial class Bridge
             task.DataDeclarations.Any(data => string.Equals(data.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new SceneConflictException("Target name is invalid or already used in the task");
 
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create target");
         try
         {
@@ -511,8 +349,7 @@ public static partial class Bridge
 
     private static object EditPart(Station station, string route, SceneRequest request)
     {
-        if (!string.Equals(station.UniqueId.ToString(), request.StationId, StringComparison.Ordinal))
-            throw new SceneConflictException("Active station changed; refresh status");
+        RequireEditableStation(station, request.StationId);
         if (Simulator.State.ToString() is not ("Init" or "Ready" or "Stopped") || station.VirtualControllers.Count != 0 || station.Attachments.Count != 0)
             throw new SceneConflictException("Scene edits require an inactive simulator and no virtual controllers or attachments");
         Part? part = null;
@@ -523,6 +360,7 @@ public static partial class Bridge
                 throw new SceneConflictException("Object is not an eligible part created during this add-in session");
             part = entry.Part;
         }
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: edit part");
         try
         {

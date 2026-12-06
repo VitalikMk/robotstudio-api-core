@@ -4,7 +4,7 @@ Experimental operations use public ABB `Project.OpenProjects`,
 `Station.SaveCopyAs(path, false)`, `Station.SaveAs(path)` and awaited
 `Station.LoadAsync(path, false)`. They affect project files and the open session.
 They do not close projects, save controller data, duplicate controller systems,
-or provide Undo. Existing `create-test` and `station/save` contracts are unchanged.
+or provide Undo. All POST routes use the [persistent job protocol](jobs.md).
 API Core maintainers own this HTTP contract; RobotStudio owns model persistence.
 
 ## Inventory before changing the session
@@ -121,6 +121,26 @@ The completed result contains `stationId`, `stationFile`, `stationDirty`,
 means loaded, not ready for edits: inspect mapping, RAPID, motors and dirty state
 again. Unavailable controller state is unknown, never inferred stopped/off.
 
+## Cold creation
+
+POST `/api/station/create-test` requires an explicitly empty body and
+`X-RobotStudio-Request-Id`. It uses public
+[CommandBarButton.ExecuteAsync](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Environment.CommandBarButton.html)
+with Programmatic reason for the fixed installed `FileNewStation` command.
+The host creates its native empty station/view and initializes its own services;
+the bridge no longer assembles a Station and GraphicControl before host startup.
+The command ID is installation-specific and checked for presence/enabled state;
+no generic command execution or fallback to private initializers is exposed.
+No From Layout, VC, RAPID, motors or simulation is invoked.
+
+Requires no open projects, no active project, inactive simulator and time zero.
+Verifies exactly one empty editable station, then saves once to
+`TestStations/<requestId>/API_Core_Test_<requestId>.rsstn`. A done result includes
+station/name/ID/path, created=true, saved=true, clean flag, hash and creationMethod.
+A failure retains its stage and actual project/file/dirty state; it does not close
+projects, delete files or retry creation. Inspect the job-state endpoint for a
+partially created result. New stations are not a controller provisioning API.
+
 ## Admission, failures and retries
 
 Mutations require JSON with Content-Length 1–4096 bytes; unknown or duplicate
@@ -132,22 +152,19 @@ a failed job, not an HTTP 409. Errors before any filesystem/SDK mutation have
 open project, a new file, directory, changed active file or changed host state.
 The bridge does not try to close or delete these after failure.
 
-Job IDs share the existing in-memory store (capacity 64, one-hour completed-job
-retention, lost on process restart). While retained, the same request ID, route
-and byte-identical body return the same job. Reusing an ID with a different
-route or body gives 409. Whitespace counts as a body difference. A retained failed
-job is replayed rather than re-executed. An existing output directory prevents
-copy/save-as after job loss from overwriting its prior result; this is not a
-durable job log. Open has no durable replay record. After response loss, process
-restart or uncertainty, inspect jobs, projects and test files before another
-operation. Destinations can be located by request ID under the reported root.
+Job IDs share the [persistent journal](jobs.md) across all POST routes. IDs and
+results survive process restart without automatic resumption. Same route/body/ID
+replays the recorded job, including failures; another route/body gives 409. Output
+directories additionally prevent overwriting earlier results if journal data is
+lost outside the API. Inspect `GET /api/jobs/{id}/state`, projects and exact test
+files before choosing another operation after uncertainty.
 
 All routes retain token/host/origin policy (401/403); unsupported methods return
 405. Invalid mutation bodies give 400; admission capacity gives 503. Inventory
 uses the existing UI queue: 503 on timeout/capacity, 500 on read failure.
 Mutations serialize with scene work on this queue, not with manual UI changes
-or external file writers. Existing representations remain unchanged. Consumers
-must opt into these new routes and their job protocol.
+or external file writers. Lifecycle payloads remain unchanged; all mutation callers must adopt protocol 2
+as documented in jobs.md.
 
 SDK references: [Project](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Project.html),
 [Station](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Station.html).

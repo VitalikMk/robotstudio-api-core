@@ -74,6 +74,7 @@ public static partial class Bridge
             throw new SceneConflictException("Select a robot with one empty flange");
         RequireStoppedController(task);
 
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create flange tool");
         try
         {

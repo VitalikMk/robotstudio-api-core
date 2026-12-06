@@ -37,20 +37,20 @@ attachments are allowed because this operation creates a separate root Part.
 No controller means no controller-state check is needed. These are preconditions,
 not an interlock against subsequent controller changes or external systems.
 
-200 returns `{stationId,objectId,name,shape,translation,rotation,saved:false}`.
+POST requires `X-RobotStudio-Request-Id` and returns 202 under the
+[persistent job protocol](jobs.md). A done job has result
+`{stationId,objectId,name,shape,translation,rotation,saved:false}`.
 GET `/api/objects` reads the created Part by objectId. Creation is one Undo step;
 SDK failure rolls it back. Use POST station/save to persist the result separately.
 New geometry can be selected as gripper productId if it meets that endpoint's
 product requirements. It is not automatically associated with a gripper or tool.
 
-400: invalid body/media type/size. 409: missing/stale/protected station, active
-simulator, unavailable/running/motors-on controller, or duplicate root name.
-401/403 retain token/host/origin policy; other methods return 405. 503 means queue
-full or timeout; 500 means unexpected SDK/geometry failure. Errors are
-`{error:string}`. Requests use the existing UI queue; no request IDs, replay cache
-or version preconditions are provided. Same occupied name returns 409. After a
-timeout/500/lost response inspect actual objects before retrying. Undo/manual
-deletion can free the name; an identical later request can then create a new object.
+Invalid body/media type/size or missing request ID gives HTTP 400. State and
+name conflicts become failed jobs, without uncertainty if rejected before mutation.
+SDK/geometry failures retain stage and observed state. For 401/403/405/409/503
+admission errors, restart recovery, replay and read-only reconciliation see jobs.md.
+An identical ID never creates another part after Undo or restart. New operations
+require explicit inspection of uncertain results before choosing a new ID.
 
 Existing `/api/parts/box`, `/move` and `/delete` retain their stricter requirement
 of no virtual controllers or attachments. New primitives enter the same session

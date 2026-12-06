@@ -50,6 +50,7 @@ public static partial class Bridge
         if (station.GetAllObjects().OfType<Frame>().Any(x => string.Equals(x.Name, request.Name, StringComparison.OrdinalIgnoreCase)))
             throw new SceneConflictException("Frame name already exists");
         var world = ResolveWorldPose(station, request.Pose!);
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create frame");
         try
         {
@@ -94,6 +95,7 @@ public static partial class Bridge
             TaskWorkObjects(task).Any(x => string.Equals(x.Name, request.Name, StringComparison.OrdinalIgnoreCase)))
             throw new SceneConflictException("Workobject name is invalid or already used in the task");
         var userWorld = ResolveWorldPose(station, request.UserFrame!);
+        MutationStage("begin-model-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: create workobject");
         try
         {
