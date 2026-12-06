@@ -1,6 +1,33 @@
 using RobotStudioApiCore;
 
 const string token = "test-secret";
+var hashDirectory = Path.Combine(Path.GetTempPath(), "api-core-hash-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(hashDirectory);
+var hashFile = Path.Combine(hashDirectory, "API_Core_Test_Hash.rsstn");
+try
+{
+    var content = System.Text.Encoding.UTF8.GetBytes("station-file-sharing-regression");
+    File.WriteAllBytes(hashFile, content);
+    var expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+    // Reproduce RobotStudio's retained write handle without requiring ABB SDK or a station.
+    using (var stationHandle = new FileStream(hashFile, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try { using var incompatibleReader = File.OpenRead(hashFile); throw new Exception("File sharing regression setup did not reproduce the conflict"); }
+            catch (IOException) { }
+        }
+        if (StationFileHash.Compute(hashFile) != expectedHash)
+            throw new Exception("Station hashing failed with an existing station write handle");
+    }
+    using (var exclusiveHandle = new FileStream(hashFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        try { StationFileHash.Compute(hashFile); throw new Exception("Exclusive station file unexpectedly readable"); }
+        catch (IOException) { }
+    }
+}
+finally { File.Delete(hashFile); Directory.Delete(hashDirectory); }
+Console.WriteLine("Passed station file hashing with a retained writer and exclusive-lock rejection.");
 const string lifecycleId = "00112233445566778899aabbccddeeff";
 var copyJson = """{"requestId":"00112233445566778899aabbccddeeff","stationId":"s","expectedStationFile":null,"name":"CopyA"}""";
 var openJson = """{"requestId":"00112233445566778899aabbccddeeff","stationFile":"C:\\test\\API_Core_Test_a.rsstn","expectedSha256":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","acknowledgeControllerStartup":true}""";

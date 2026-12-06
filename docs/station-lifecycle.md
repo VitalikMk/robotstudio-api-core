@@ -78,6 +78,13 @@ A completed job result contains `stationId`, `operation` (route), `stationFile`
 controller. Controller system references and SDK object IDs are retained;
 do not identify a saved copy by station ID alone.
 
+Hashing opens the file for read with `FileShare.ReadWrite | FileShare.Delete`,
+compatible with RobotStudio retaining a write handle on its active station.
+It does not close the station, release its locks or repeat Save As. Hashing still
+fails if a file genuinely denies reading; an empty or fabricated hash is never
+returned. A hash is a read of the saved bytes, not a filesystem-wide transaction:
+do not save or replace the file concurrently from another process.
+
 ## Open a saved test station
 
 `POST /api/station/open` accepts:

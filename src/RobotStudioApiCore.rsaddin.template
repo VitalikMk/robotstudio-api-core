@@ -9,5 +9,5 @@
     <Path>REPLACE_WITH_BUILT_DLL_DIRECTORY</Path>
   </Assembly>
   <MinimumHostVersion>26.1</MinimumHostVersion>
-  <Dependencies>Station</Dependencies>
+  <Dependencies>None</Dependencies>
 </RobotStudioAddIn>

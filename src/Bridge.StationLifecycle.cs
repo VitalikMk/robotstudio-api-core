@@ -2,7 +2,6 @@ using ABB.Robotics.RobotStudio;
 using ABB.Robotics.RobotStudio.Stations;
 using System.IO;
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -155,7 +154,7 @@ public static partial class Bridge
         return new
         {
             stationId = station.UniqueId.ToString(), operation = route, stationFile = destination,
-            sha256 = HashStationFile(destination), activeStationFile = station.FileInfo?.FullName,
+            sha256 = StationFileHash.Compute(destination), activeStationFile = station.FileInfo?.FullName,
             stationDirty = station.IsDirty, sourceWasDirty = originalDirty, saved = true,
             controllerCount = station.VirtualControllers.Count,
             objectIdsRegenerated = false, controllerSystemsCopied = false, controllerDataSaved = false
@@ -168,7 +167,7 @@ public static partial class Bridge
         if (Project.OpenProjects.Count != 0 || Project.ActiveProject != null || Simulator.CurrentTime != 0)
             throw new SceneConflictException("Opening requires no open projects and no simulation time to preserve");
         var path = RequireLocalTestPath(request.StationFile!);
-        if (!File.Exists(path) || !string.Equals(HashStationFile(path), request.ExpectedSha256, StringComparison.Ordinal))
+        if (!File.Exists(path) || !string.Equals(StationFileHash.Compute(path), request.ExpectedSha256, StringComparison.Ordinal))
             throw new SceneConflictException("Expected test station file and SHA-256 must match");
         if (SynchronizationContext.Current == null) throw new InvalidOperationException("Missing UI context");
         markInvoked();
@@ -193,12 +192,6 @@ public static partial class Bridge
             }).ToArray(),
             note = "Inspect mapping, RAPID and motors before any edit; loading is not proof of stopped/off state"
         };
-    }
-
-    private static string HashStationFile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     private static string RequireLocalTestPath(string path)

@@ -16,6 +16,7 @@
   <ItemGroup><Compile Include="..\src\ToolRequest.cs" Link="ToolRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\StationSaveRequest.cs" Link="StationSaveRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\StationLifecycleRequest.cs" Link="StationLifecycleRequest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\StationFileHash.cs" Link="StationFileHash.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\TestStationFilePolicy.cs" Link="TestStationFilePolicy.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\CoordinateRequest.cs" Link="CoordinateRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\GripperRequest.cs" Link="GripperRequest.cs" /></ItemGroup>

@@ -29,6 +29,12 @@ To build an experimental `.rspak` locally, run `.\scripts\package.ps1` in PowerS
 
 ### Local script configuration
 
+The add-in manifest uses `Dependencies=None`: with autoload enabled it is eligible
+to load without first opening a station. The development helper enables autoload;
+the distributable template leaves it disabled for explicit activation. Startup
+does not create or open a station or start a controller. Verify cold startup on
+the target installation before relying on an unattended bootstrap.
+
 Both scripts accept `-RobotStudioBin` (the installed RobotStudio `Bin` directory, default `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`) and `-DotNet` (a .NET 10 SDK executable, default `dotnet` on `PATH`). Supply paths for your own machine; these examples are placeholders:
 
 ```powershell
