@@ -176,11 +176,23 @@ public static partial class Bridge
         // Public SDK command dispatch lets RobotStudio initialize its own station services.
         // This fixed command creates an empty station; never dispatch From Layout here.
         await command.ExecuteAsync(ExecuteCommandReason.Programmatic);
+        MutationStage("wait-host-station-ready");
+        // ExecuteAsync awaits dispatch, not the host's deferred project creation.
+        // Wait for that SAME command while the UI processes its continuations.
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(45);
+        while (Station.ActiveStation == null || Station.IsLoading || Station.ActiveStation.FileInfo == null ||
+            Simulator.State != SimulationState.Ready)
+        {
+            if (Project.OpenProjects.Count > 1 || DateTimeOffset.UtcNow >= deadline)
+                throw new InvalidOperationException("Host station readiness was not confirmed within the bounded wait");
+            await Task.Delay(100);
+        }
         MutationStage("verify-empty-station");
         var station = Station.ActiveStation;
         if (station == null || Project.OpenProjects.Count != 1 || !Project.OpenProjects.Contains(station) ||
             station.VirtualControllers.Count != 0 || station.GraphicComponents.Count != 0 || station.ReadOnly)
             throw new InvalidOperationException("Host did not create exactly one empty editable station");
+        var hostCreatedFile = station.FileInfo?.FullName;
         MutationStage("save-created-station", true);
         station.SaveAs(path);
         MutationStage("verify-created-station");
@@ -191,6 +203,7 @@ public static partial class Bridge
         return new { station = station.Name, stationId = station.UniqueId.ToString(), stationFile = path,
             created = true, saved = true, stationDirty = station.IsDirty, controllerCount = 0,
             sha256 = StationFileHash.Compute(path), simulationState = Simulator.State.ToString(),
-            creationMethod = "RobotStudio.FileNewStation", note = "Empty station; no virtual controller or motion created" };
+            creationMethod = "RobotStudio.FileNewStation", hostCreatedFile,
+            note = "Empty station; the host initially creates a project in its configured user project directory. No virtual controller or motion created." };
     }
 }

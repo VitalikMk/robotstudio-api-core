@@ -129,6 +129,12 @@ POST `/api/station/create-test` requires an explicitly empty body and
 with Programmatic reason for the fixed installed `FileNewStation` command.
 The host creates its native empty station/view and initializes its own services;
 the bridge no longer assembles a Station and GraphicControl before host startup.
+Command dispatch completion is not project readiness: the worker waits up to 45
+seconds for an active saved station, no Station.IsLoading, and simulator Ready,
+while allowing UI continuations to run. A timeout does not dispatch the command
+again. The host initially writes its default project beneath the configured user
+project directory (which may be outside the API test root). That original file is
+reported as `hostCreatedFile` and preserved; Save As then writes the API test file.
 The command ID is installation-specific and checked for presence/enabled state;
 no generic command execution or fallback to private initializers is exposed.
 No From Layout, VC, RAPID, motors or simulation is invoked.
