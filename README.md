@@ -81,7 +81,9 @@ Supported SDK boundaries for creating a controller are described in [controller 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 
 ```powershell
-Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -Headers @{ 'X-RobotStudio-Token' = $token; 'X-RobotStudio-Request-Id' = [guid]::NewGuid().ToString('N') } -Body ''
+$requestId = [guid]::NewGuid().ToString('N') # retain this ID before sending
+Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -Headers @{ 'X-RobotStudio-Token' = $token; 'X-RobotStudio-Request-Id' = $requestId } -Body ''
+Invoke-RestMethod "http://127.0.0.1:8766/api/jobs/$requestId" -Headers @{ 'X-RobotStudio-Token' = $token }
 ```
 
 Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
