@@ -191,7 +191,7 @@ public static partial class Bridge
                 return;
             }
             SceneRequest? scene = null;
-            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
+            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" or "/api/workobjects" or "/api/frames" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
                 if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
                     !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
@@ -360,6 +360,13 @@ public static partial class Bridge
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(item.Scene?.Path is { } path ? CreatePath(station, path) : ReadPaths(station));
             }
+            else if (item.Route is "/api/workobjects" or "/api/frames")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(item.Route == "/api/frames"
+                    ? item.Scene?.Coordinate is { } frame ? CreateFrame(station, frame) : ReadFrames(station)
+                    : item.Scene?.Coordinate is { } wobj ? CreateWorkObject(station, wobj) : ReadWorkObjects(station));
+            }
             else if (item.Route == "/api/targets")
             {
                 if (station == null) throw new NoActiveStationException();
@@ -439,10 +446,7 @@ public static partial class Bridge
 
     private static object CreateTarget(Station station, SceneRequest request)
     {
-        if (station.UniqueId.ToString() != request.StationId)
-            throw new SceneConflictException("Active station changed; refresh status");
-        if (Simulator.State is not (SimulationState.Init or SimulationState.Ready or SimulationState.Stopped))
-            throw new SceneConflictException("Target creation requires an inactive simulator");
+        RequireEditableStation(station, request.StationId);
 
         var robotId = Guid.Parse(request.ObjectId!);
         var tasks = station.VirtualControllers.Where(controller => controller.MappingState == ControllerMappingState.Mapped)
@@ -473,9 +477,10 @@ public static partial class Bridge
             task.Targets.Add(target);
             var translation = request.Translation!;
             var rotation = request.Rotation!;
-            target.Transform.GlobalMatrix = new Matrix4(
+            var pose = new Matrix4(
                 new Vector3(translation[0], translation[1], translation[2]),
                 new Vector3(rotation[0], rotation[1], rotation[2]));
+            target.Transform.GlobalMatrix = request.TargetReference == "workobject" ? workobjects[0].ObjectFrame.GlobalMatrix * pose : pose;
             robTarget.ConfigurationStatus = ConfigurationStatus.Undefined;
             return new { stationId = request.StationId, target = TargetSnapshot(task, target), saved = false };
         }

@@ -60,6 +60,36 @@ foreach (var path in new[]
     catch (ArgumentException) { }
 }
 Console.WriteLine("Passed test station destination boundary cases.");
+const string frameJson = """{"stationId":"s","name":"FixtureFrame","pose":{"reference":"world","translation":[0.5,0.2,0.1],"rotation":[0,0,1.5707963267948966]}}""";
+const string wobjJson = """{"stationId":"s","robotId":"00112233-4455-6677-8899-aabbccddeeff","taskId":"11223344-5566-7788-99aa-bbccddeeff00","name":"FixtureWobj","userFrame":{"reference":"world","translation":[0.5,0.2,0.1],"rotation":[0,0,1.5707963267948966]},"objectFrame":{"reference":"user","translation":[0.1,0,0],"rotation":[0,0,0]}}""";
+var frameRequest = SceneRequestParser.Parse("/api/frames", frameJson).Coordinate!;
+var wobjRequest = SceneRequestParser.Parse("/api/workobjects", wobjJson).Coordinate!;
+if (frameRequest.Pose!.Reference != "world" || wobjRequest.ObjectFrame!.Translation is not [0.1, 0, 0] || wobjRequest.UserFrame!.Rotation[2] != Math.PI / 2)
+    throw new Exception("Coordinate request semantics failed");
+CoordinateRequest.Parse("/api/frames", frameJson.Replace("\"world\"", "\"frame\",\"frameId\":\"00112233-4455-6677-8899-aabbccddeeff\""));
+foreach (var (route, json) in new[]
+{
+    ("/api/frames", frameJson.Replace("\"world\"", "\"frame\"")),
+    ("/api/frames", frameJson.Replace("\"world\"", "\"world\",\"frameId\":null")),
+    ("/api/frames", frameJson.Replace("[0.5,0.2,0.1]", "[0.5,0.2]")),
+    ("/api/frames", frameJson.Replace("[0.5,0.2,0.1]", "[0.5,0.2,1e999]")),
+    ("/api/frames", frameJson.Replace("\"reference\":\"world\"", "\"reference\":\"world\",\"reference\":\"user\"")),
+    ("/api/workobjects", wobjJson.Replace("\"reference\":\"user\"", "\"reference\":\"world\"")),
+    ("/api/workobjects", wobjJson.Replace("\"name\":\"FixtureWobj\"", "\"name\":\"FixtureWobj\",\"robotHold\":true")),
+    ("/api/workobjects", wobjJson.Replace("\"objectFrame\":{", "\"objectFrame\":null,\"unexpected\":{"))
+})
+{
+    try { CoordinateRequest.Parse(route, json); throw new Exception("Invalid coordinate request accepted"); }
+    catch (FormatException) { }
+}
+foreach (var route in new[] { "/api/frames", "/api/workobjects" })
+{
+    if (RequestPolicy.Check("GET", route, "127.0.0.1:8766", null, token, token) != 200 ||
+        RequestPolicy.Check("POST", route, "127.0.0.1:8766", null, null, token) != 401 ||
+        RequestPolicy.Check("DELETE", route, "127.0.0.1:8766", null, token, token) != 405)
+        throw new Exception("Coordinate route policy failed");
+}
+Console.WriteLine("Passed explicit coordinate frames and workobject request cases.");
 var cases = new (string Method, string Route, string Host, string? Origin, string? Supplied, int Expected)[]
 {
     ("GET", "/api/status", "127.0.0.1:8766", null, token, 200),
@@ -153,6 +183,13 @@ Console.WriteLine("Passed scene request validation cases.");
 
 const string targetJson = """{"stationId":"s","robotId":"{00112233-4455-6677-8899-aabbccddeeff}","name":"AboveA","translation":[0.35,0,0.3],"rotation":[0,0,0]}""";
 var target = SceneRequestParser.Parse("/api/targets", targetJson);
+if (target.TargetReference != "world" || SceneRequestParser.Parse("/api/targets", targetJson[..^1] + ",\"coordinateSystem\":\"workobject\"}").TargetReference != "workobject")
+    throw new Exception("Target coordinate system selection failed");
+foreach (var reference in new[] { "\"tool\"", "null", "1" })
+{
+    try { SceneRequestParser.Parse("/api/targets", targetJson[..^1] + ",\"coordinateSystem\":" + reference + "}"); throw new Exception("Invalid target coordinate system accepted"); }
+    catch (FormatException) { }
+}
 if (target.WorkObject != "wobj0" || target.Translation is not [0.35, 0, 0.3] || target.Name != "AboveA")
     throw new Exception("Target pose or default workobject parsing failed");
 if (SceneRequestParser.Parse("/api/targets", targetJson[..^1] + ",\"workobject\":\"tableA\"}").WorkObject != "tableA")

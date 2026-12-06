@@ -60,6 +60,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `GET /api/library/robots`, `POST /api/robots`, `GET /api/jobs/{jobId}`, `GET /api/robots/{objectId}/joints`: experimental robot import and model joint inspection described below.
 - `GET /api/library/robotware`, `GET /api/controllers`: RobotWare package discovery and station virtual controller inspection.
 - `GET /api/targets`, `POST /api/targets`: list and create station targets for virtual controller motion tasks.
+- `GET/POST /api/workobjects`, `GET/POST /api/frames`: [fixed workobjects and modelling frames](docs/coordinates.md), with explicit pose reference systems. Target creation optionally accepts `coordinateSystem: "workobject"`; its default remains world coordinates.
 - `GET /api/projects`, `POST /api/station/copy`, `/api/station/save-as`, `/api/station/open`: experimental [test station lifecycle](docs/station-lifecycle.md), with asynchronous jobs and explicit controller-startup acknowledgement for opening. Copies retain controller-system references. Inventory identifies project dirty state and unverified data; it does not close projects.
 
 Supported SDK boundaries for creating a controller are described in [controller provisioning](docs/controller-provisioning.md). Automated From Layout creation remains unavailable.

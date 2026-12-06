@@ -60,12 +60,12 @@ public static partial class Bridge
         }).ToArray()
     };
 
-    private static void RequireStoppedController(RsTask task)
+    private static void RequireStoppedController(RsTask task, string operation = "Tool attachment")
     {
         if (task.Parent is not VirtualController controller)
             throw new SceneConflictException("Selected task has no virtual controller");
         var state = ObserveController(controller);
         if (!state.Available || state.Rapid != "Stopped" || state.MotorsOn != false)
-            throw new SceneConflictException("Tool attachment requires confirmed stopped RAPID and MotorsOff on the selected virtual controller");
+            throw new SceneConflictException(operation + " requires confirmed stopped RAPID and MotorsOff on the selected virtual controller");
     }
 }

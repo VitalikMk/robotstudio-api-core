@@ -2,12 +2,13 @@ using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
-internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null, StationLifecycleRequest? Lifecycle = null);
+internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null, StationLifecycleRequest? Lifecycle = null, CoordinateRequest? Coordinate = null, string TargetReference = "world");
 
 internal static class SceneRequestParser
 {
     internal static SceneRequest Parse(string route, string json)
     {
+        if (route is "/api/frames" or "/api/workobjects") return new SceneRequest("", null, null, null, null, null, Coordinate: CoordinateRequest.Parse(route, json));
         if (route == "/api/paths") return new SceneRequest("", null, null, null, null, null, Path: PathRequest.Parse(json));
         if (route == "/api/tools") return new SceneRequest("", null, null, null, null, null, Tool: ToolRequest.Parse(json));
         if (route == "/api/station/save") return new SceneRequest("", null, null, null, null, null, Save: StationSaveRequest.Parse(json));
@@ -21,7 +22,7 @@ internal static class SceneRequestParser
             "/api/parts/box" => new[] { "stationId", "name", "size", "translation", "rotation" },
             "/api/parts/move" => new[] { "stationId", "objectId", "translation", "rotation" },
             "/api/parts/delete" => new[] { "stationId", "objectId" },
-            "/api/targets" => new[] { "stationId", "robotId", "name", "translation", "rotation", "workobject" },
+            "/api/targets" => new[] { "stationId", "robotId", "name", "translation", "rotation", "workobject", "coordinateSystem" },
             _ => throw new FormatException("Unknown operation")
         };
         var seen = new HashSet<string>();
@@ -49,11 +50,13 @@ internal static class SceneRequestParser
         var station = Text("stationId", 128);
         if (route == "/api/targets")
         {
+            var reference = root.TryGetProperty("coordinateSystem", out _) ? Text("coordinateSystem", 16) : "world";
+            if (reference is not ("world" or "workobject")) throw new FormatException("Invalid coordinateSystem");
             var robot = Text("robotId", 38);
             if (!Guid.TryParse(robot, out _)) throw new FormatException("Invalid robotId");
             return new SceneRequest(station, robot, Text("name", 32), null,
                 Vector("translation", false), Vector("rotation", false),
-                root.TryGetProperty("workobject", out _) ? Text("workobject", 32) : "wobj0");
+                root.TryGetProperty("workobject", out _) ? Text("workobject", 32) : "wobj0", TargetReference: reference);
         }
         var id = route == "/api/parts/box" ? null : Text("objectId", 128);
         var name = route == "/api/parts/box" ? Text("name", 128) : null;
