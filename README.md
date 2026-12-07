@@ -61,6 +61,9 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `GET /api/simulation`: simulator `state`, current virtual `timeMilliseconds`, active `stationId` (null when no station is active), and `timestampUtc`. The time is the ABB simulator's current time, not wall-clock elapsed time. This read does not report RAPID execution or controller state and does not start or stop simulation.
 - `POST /api/simulation/start`, `POST /api/simulation/stop`: experimental asynchronous simulation operations described below.
 - `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
+- `GET /api/objects/{id}`: [actual object inspection](docs/objects.md), including type, parent ID, local/world pose and Part bounds, independently of job receipts and session edit registries.
+- `POST /api/objects/place`: [one-time placement](docs/objects.md#one-time-placement) of independent root CAD Parts and modelling Frames in World or relative to a modelling frame; no parent binding is created.
+- `POST /api/targets/reachability`: [one-target kinematic reachability](docs/reachability.md) with explicit robot/task/target/tool/workobject and configurations, without applying joints or running motion.
 - `POST /api/station/create-test`: creates a native empty station through the public SDK dispatch of the installed `FileNewStation` command, then saves once beneath `TestStations/<requestId>`. Requires no projects, inactive simulator and time zero. No controller or motion is created. See [cold creation](docs/station-lifecycle.md#cold-creation) for stages and partial outcomes.
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
 - `POST /api/parts/import-cad`: experimental [ACIS SAT part import](docs/cad-import.md), with a guarded local input filename/hash, explicit scale factor and World placement. Import, dimensions, pose, scaling, replay and save were checked on one RobotStudio 2026.3 controller-free station.
@@ -76,6 +79,8 @@ robot/simulation/lifecycle operations retain requestId in their bodies. Read the
 [persistent jobs and migration contract](docs/jobs.md) before updating clients.
 It covers polling, partial outcomes, replay across restart and read-only
 `GET /api/jobs/{jobId}/state` reconciliation. IDs must be retained before sending.
+The optional [PowerShell client](docs/powershell-client.md) saves exact intents,
+sends one POST and polls/reconciles the same ID; it never retries POST automatically.
 
 Supported SDK boundaries for creating a controller are described in [controller provisioning](docs/controller-provisioning.md). Automated From Layout creation remains unavailable.
 

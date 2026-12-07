@@ -1,0 +1,73 @@
+# Object inspection
+
+`GET /api/objects/{id}` reads a ProjectObject in the active station by SDK GUID.
+Use IDs from `GET /api/objects`, frames/targets lists or a saved external inventory.
+No job ID or import receipt is needed, including after reopening the station.
+GUID D, N and braced forms (including URL-encoded braces) are accepted. Names
+are not identifiers. The existing object-list response remains unchanged.
+
+The 200 response contains `stationId`, `stationFile`, `objectId`, `name`, SDK
+`type`, nullable `parentId`, `units:{translation:m,angles:rad,bounds:m}`, and
+`timestampUtc`. Copies preserve IDs: check stationFile as well as stationId.
+
+`pose.local` is `{reference:parent,translation,rotation}` and `pose.world` is the
+same shape with `reference:world`. They are SDK Transform.Matrix/GlobalMatrix,
+not inferred from an import receipt or name. Euler ZYX `[x,y,z]` is radians.
+GraphicComponent, modelling Frame and RsTarget expose pose; other project object
+types return `pose:null`. For RsTarget, the local pose is labeled `reference:workobject`:
+its SDK reference frame differs from the structural parent (the task).
+
+For Part, `hasGeometry` is the SDK CAD geometry flag. `bounds.local` and
+`bounds.world` each return `{available:true,min,max,units:m,coordinateSystem}`
+from GetBoundingBox(false/true). These are axis-aligned bounds, not solid validity,
+clearance or reachability evidence. Invalid/empty SDK bounds or a query failure
+give `{available:false,reason}` independently for each frame. Zero-size finite
+bounds are returned as observed. Mesh-only parts can have hasGeometry=false.
+Other object types return `hasGeometry:null,bounds:null`. Reading geometry never
+loads a source CAD file, opens a station, writes a model or updates a job.
+
+Missing object in the active station gives 404; no active station gives 409.
+Malformed IDs/routes give 404; a valid route with a non-GET method gives 405.
+Auth/Host/Origin checks and the bounded serialized UI queue are unchanged.
+No read is admitted as a persistent job. Reads may fail/queue behind native work;
+manual edits and simulator motion can change the next snapshot.
+
+# One-time placement
+
+`POST /api/objects/place` uses [protocol 2](jobs.md), including a header request ID,
+strict JSON, 202 admission and persistent result polling. Example:
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile, or null>","objectId":"<object GUID>","pose":{"reference":"world","translation":[0.6,0.2,0.1],"rotation":[0,0,0]}}
+```
+
+All fields are required; expectedStationFile is nullable. Use
+`pose:{reference:frame,frameId:<GUID>,translation:[...],rotation:[...]}` for a pose
+relative to an existing modelling Frame. World forbids frameId. Units and vectors
+follow [coordinate frames](coordinates.md): metres/radians, three finite numbers
+each with absolute value <=10000. GUID formats match the read route.
+
+This operation accepts independent root CAD Parts (exact SDK Part type,
+hasGeometry=true, not transient and not linked to a library), including imported
+Parts retained across restart. It also accepts root modelling Frames, so reference
+frames can be adjusted with the same explicit operation. Robot mechanisms/links,
+child Parts, library roots and all other objects are rejected. The moved frame
+cannot reference itself. No session-only box eligibility list is used or extended.
+
+Requires matching active station ID AND file, writable/nonloading unprotected
+station, inactive simulator and no station controllers/attachments. Missing/stale
+objects, invalid references, unsupported types and other state failures complete
+the admitted job as failed. Parse errors give 400 before admission.
+
+World pose is resolved once, assigned in one Undo step, and read back. The done
+result contains stationId, objectId, parentId, actual World pose,
+`referenceEvaluatedOnce:true,bindingCreated:false,saved:false`. Parent IDs do not
+change. Later moving the reference frame leaves the Part where it was placed.
+Persistent reparenting, following a frame, attachment, geometry scaling and
+arbitrary hierarchy edits are separate features. No active tool/workobject or
+controller data is changed. Save separately.
+
+Post-invocation failures attempt Undo rollback and remain conservatively uncertain;
+inspect the retained job and GET object before deciding another operation. The UI
+queue serializes API work, not manual edits. Existing box move/delete retain their
+session-only eligibility rules. These opt-in routes do not change existing payloads.

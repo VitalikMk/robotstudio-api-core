@@ -11,6 +11,8 @@ internal static class RequestPolicy
         if (host != "127.0.0.1:8766" || origin != null) return 403;
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(supplied ?? ""), Encoding.UTF8.GetBytes(expected))) return 401;
+        if (IsObjectRoute(route)) return method == "GET" ? 200 : 405;
+        if (route is "/api/objects/place" or "/api/targets/reachability") return method == "POST" ? 200 : 405;
         if (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/grippers" or "/api/workobjects" or "/api/frames") return method is "GET" or "POST" ? 200 : 405;
         if (route is "/api/parts/primitive" or "/api/parts/import-cad") return method == "POST" ? 200 : 405;
         if (route == "/api/station/save") return method == "POST" ? 200 : 405;
@@ -29,6 +31,8 @@ internal static class RequestPolicy
 
     internal static bool IsJobRoute(string route) => route.StartsWith("/api/jobs/", StringComparison.Ordinal) &&
         Guid.TryParseExact(route[10..], "N", out _) && route[10..] == route[10..].ToLowerInvariant();
+    internal static bool IsObjectRoute(string route) => route.StartsWith("/api/objects/", StringComparison.Ordinal) &&
+        Guid.TryParse(Uri.UnescapeDataString(route[13..]), out _);
     internal static bool IsJobStateRoute(string route) => route.EndsWith("/state", StringComparison.Ordinal) && IsJobRoute(route[..^6]);
     internal static bool IsJointsRoute(string route)
     {

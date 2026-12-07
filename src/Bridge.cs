@@ -17,6 +17,7 @@ namespace RobotStudioApiCore;
 public static partial class Bridge
 {
     private sealed class NoActiveStationException : Exception { }
+    private sealed class ObjectNotFoundException : Exception { }
     private sealed class SceneConflictException(string message) : Exception(message) { }
     private const string Prefix = "http://127.0.0.1:8766/";
     private const int QueueLimit = 20;
@@ -130,6 +131,8 @@ public static partial class Bridge
             }
             catch (NoActiveStationException)
             { await Reply(context, 409, new { error = "No active station" }); }
+            catch (ObjectNotFoundException)
+            { await Reply(context, 404, new { error = "Object not found in active station" }); }
             catch (SceneConflictException ex)
             { await Reply(context, 409, new { error = ex.Message }); }
             catch { await Reply(context, 500, new { error = "Station read failed" }); }
@@ -213,6 +216,11 @@ public static partial class Bridge
             {
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(ReadTargets(station));
+            }
+            else if (RequestPolicy.IsObjectRoute(item.Route))
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(ReadObject(station, Guid.Parse(Uri.UnescapeDataString(item.Route[13..]))));
             }
             else if (RequestPolicy.IsJointsRoute(item.Route))
             {

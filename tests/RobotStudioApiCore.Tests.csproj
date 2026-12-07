@@ -24,4 +24,5 @@
   <ItemGroup><Compile Include="..\src\PrimitiveRequest.cs" Link="PrimitiveRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\CadImportRequest.cs" Link="CadImportRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\CadImportFile.cs" Link="CadImportFile.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\ModelOperationRequest.cs" Link="ModelOperationRequest.cs" /></ItemGroup>
 </Project>
