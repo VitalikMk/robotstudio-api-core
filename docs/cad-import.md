@@ -114,7 +114,9 @@ a wrong SHA-256 failed before import without model changes, and explicit station
 save completed with a clean station. The larger block rendered in the viewport;
 the two tests share a pose, so it occludes the smaller one. This is one native SAT
 fixture on one installation, not general CAD/units compatibility evidence.
-Undo of imported parts and persistence/appearance after reopening remain untested.
+Subsequent host reopening and direct object-ID inspection confirmed both saved
+Parts' geometry, poses and local/world bounds without import job lookups.
+Undo of imported parts and appearance after reopening remain untested.
 
 SDK references: [ABB CAD import example](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Geometry/ImportCADFilesExample.html),
 [Part.LoadAsync and Scale](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Part.html),

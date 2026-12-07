@@ -5,6 +5,9 @@ header on first admission. This includes formerly synchronous station creation,
 scene edits, targets, paths, tools, grippers, frames, workobjects and station save.
 The [CAD part import](cad-import.md) route also uses header-based IDs and the same
 durable admission/replay rules. File bytes are verified at execution, not on replay.
+Object placement and the read-only reachability computation also use header IDs
+and this job protocol; their operation-specific model effects differ. The optional
+[PowerShell client](powershell-client.md) retains exact intents and reconciles by ID.
 GET representations and mutation payload fields are unchanged. Mutation success
 payloads now appear in `GET /api/jobs/{jobId}.result` when status is `done`.
 

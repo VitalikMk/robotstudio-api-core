@@ -7,6 +7,16 @@ They do not close projects, save controller data, duplicate controller systems,
 or provide Undo. All POST routes use the [persistent job protocol](jobs.md).
 API Core maintainers own this HTTP contract; RobotStudio owns model persistence.
 
+Known limitation on RobotStudio 26.3.11844.1: calling `/api/station/open` from a
+cold host with no station initialization produced `System.NullReferenceException`
+in the SDK at `load-station`. The retained job is failed/outcomeUncertain=true;
+projects remained empty, but the SDK retained a file handle. This does not
+authorize another open request ID. Inspect the job, current host state and file
+before choosing a separate recovery scenario. Ordinary host opening is separate
+from this experimental SDK endpoint; cold creation testing does not validate
+cold SDK opening. No automatic service initialization/private API workaround or
+automatic retry is implemented.
+
 ## Inventory before changing the session
 
 `GET /api/projects` works without an active station. It returns:

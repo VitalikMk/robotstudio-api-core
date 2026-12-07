@@ -50,3 +50,9 @@ mock: exact whitespace/Unicode retention, IDs, non-overwriting files, one POST,
 polling and read-only same-ID reconciliation. It requires no ABB runtime, token,
 network or Pester installation. Existing scene scripts are not silently migrated;
 they can adopt the module individually with their own safety checks preserved.
+
+A live pass used this module for guarded Save As, World/frame placement, frame
+creation/shift, exact replay and save. It also retained and reconciled a failed/
+uncertain cold SDK open and a failed reachability precondition with the same IDs.
+No automatic repeated POST was sent. Transport-loss recovery remains mock-tested;
+the live pass did not deliberately sever the API connection during a mutation.

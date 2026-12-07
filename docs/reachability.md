@@ -55,5 +55,9 @@ Offline tests cover request/schema/admission boundaries; the build checks the
 public SDK signatures. Positive solver behavior requires a suitable already
 prepared Stopped/MotorsOff controller session and is not established by those tests.
 No VC startup permission is implied by implementing or querying this route.
+The live controller-free rejection was checked: 202 followed by failed/false at
+preconditions for unavailable robot/task mapping. No solver call, controller
+creation/startup or motion was issued. Positive reachable/unreachable solutions
+and configuration enumeration still require that prepared controller scenario.
 
 Reference: [ABB Mechanism SDK](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Mechanism.html).

@@ -3,7 +3,8 @@
 `GET /api/objects/{id}` reads a ProjectObject in the active station by SDK GUID.
 Use IDs from `GET /api/objects`, frames/targets lists or a saved external inventory.
 No job ID or import receipt is needed, including after reopening the station.
-GUID D, N and braced forms (including URL-encoded braces) are accepted. Names
+The lookup uses Station.GetAllObjects: geometry leaves below Part (bodies/faces)
+are not included. GUID D, N and braced forms (including URL-encoded braces) are accepted. Names
 are not identifiers. The existing object-list response remains unchanged.
 
 The 200 response contains `stationId`, `stationFile`, `objectId`, `name`, SDK
@@ -71,3 +72,19 @@ Post-invocation failures attempt Undo rollback and remain conservatively uncerta
 inspect the retained job and GET object before deciding another operation. The UI
 queue serializes API work, not manual edits. Existing box move/delete retain their
 session-only eligibility rules. These opt-in routes do not change existing payloads.
+
+## Validation scope
+
+On RobotStudio 26.3.11844.1, after ordinary host reopening of a saved controller-free
+station, both persisted SAT Parts were found directly by objectId without consulting
+their import job IDs. Parent/type/geometry and local/world poses/bounds matched the
+saved 100 x 50 x 20 mm and 200 x 100 x 40 mm blocks (1e-8 m/rad tolerance).
+Unknown object ID returned 404.
+
+In a separate Save As copy, World placement and placement relative to a rotated
+modelling frame passed. Moving that frame subsequently left the Part World pose
+and parentId unchanged. Exact replay of the original relative placement after the
+frame moved did not reevaluate it. Frame inspection returned null Part-only fields.
+Explicit save completed with a clean station; the original station hash was unchanged.
+Imported-Part Undo, nested parent transforms and appearance after reopening were
+not checked in this pass. Cold SDK open is a separate known lifecycle limitation.
