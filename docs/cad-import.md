@@ -107,8 +107,14 @@ This adds a POST route without changing existing request bodies or protocol 2.
 Existing clients continue to work; strict consumers of route enums must add the new
 operation. Offline tests cover parsing, route admission and file/hash/size/link/lock
 guards. The Release build validates the public calls against SDK 26.3.11844.1.
-Native import, units, Undo and saved/reopened appearance require live validation on
-a suitable controller-free station; they are not established by offline tests.
+On RobotStudio 26.3.11844.1, a live controller-free test imported an SDK-exported
+100 x 50 x 20 mm SAT block with correct local/world bounds, World placement and
+hasGeometry; scaleFactor=2 doubled dimensions. Exact replay added no object,
+a wrong SHA-256 failed before import without model changes, and explicit station
+save completed with a clean station. The larger block rendered in the viewport;
+the two tests share a pose, so it occludes the smaller one. This is one native SAT
+fixture on one installation, not general CAD/units compatibility evidence.
+Undo of imported parts and persistence/appearance after reopening remain untested.
 
 SDK references: [ABB CAD import example](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Geometry/ImportCADFilesExample.html),
 [Part.LoadAsync and Scale](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Part.html),
