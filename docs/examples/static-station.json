@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "StaticCell",
+  "units": {"translation": "m", "angles": "rad"},
+  "station": {"mode": "new"},
+  "objects": [
+    {
+      "key": "robot", "kind": "robot",
+      "model": "ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib",
+      "pose": {"reference": "world", "translation": [0,0,0], "rotation": [0,0,0]}
+    },
+    {
+      "key": "table", "kind": "box", "name": "TableTop", "size": [0.5,0.5,0.05],
+      "pose": {"reference": "world", "translation": [0.25,-0.25,0.25], "rotation": [0,0,0]}
+    },
+    {
+      "key": "supportA", "kind": "cylinder", "name": "SupportA", "radius": 0.035, "height": 0.25,
+      "pose": {"reference": "world", "translation": [0.3,-0.2,0], "rotation": [0,0,0]}
+    },
+    {
+      "key": "supportB", "kind": "cylinder", "name": "SupportB", "radius": 0.035, "height": 0.25,
+      "pose": {"reference": "world", "translation": [0.7,0.2,0], "rotation": [0,0,0]}
+    },
+    {
+      "key": "fixture", "kind": "frame", "name": "FixtureFrame",
+      "pose": {"reference": "world", "translation": [0.4,0,0.3], "rotation": [0,0,1.5707963267948966]}
+    },
+    {
+      "key": "product", "kind": "box", "name": "Product", "size": [0.1,0.05,0.02],
+      "pose": {"reference": "frame", "frame": "fixture", "translation": [0.1,0.05,0], "rotation": [0,0,0]}
+    }
+  ]
+}

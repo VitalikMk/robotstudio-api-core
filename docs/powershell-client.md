@@ -1,7 +1,8 @@
 # Protocol 2 PowerShell client
 
 Import `scripts/RobotStudioApi.psm1` in PowerShell 7. It exports New-RsApiIntent,
-Invoke-RsApiIntent and Receive-RsApiJob, using only http://127.0.0.1:8766.
+Invoke-RsApiIntent, Receive-RsApiJob and Get-RsApiResource, using only
+http://127.0.0.1:8766.
 It reads token.txt at request time; no token or authentication header is stored.
 
 ```powershell
@@ -13,6 +14,8 @@ $receipt = Invoke-RsApiIntent -IntentPath $intent -TimeoutSec 90
 $receipt.Job # inspect status, outcomeUncertain and result
 # After timeout or a lost response: resume read-only with the SAME saved intent.
 $receipt = Receive-RsApiJob -IntentPath $intent
+# Read-only discovery; no persistent mutation job or automatic retry.
+$status = Get-RsApiResource -Route '/api/status'
 ```
 
 New-RsApiIntent saves a versioned intent with lowercase N UUID, route, **exact JSON
@@ -44,6 +47,11 @@ make an uncertain operation executable again. Filesystem ownership still control
 them; the fingerprint detects accidental route/body changes, not malicious users.
 No station state, controller startup authorization or model safety is inferred by
 this transport module. Establish route-specific guards before preparing a request.
+
+Get-RsApiResource accepts a local `/api/` route and sends one GET with the current
+token. It returns the parsed representation only for HTTP 200; other responses
+throw. It neither creates intent/receipt files nor infers success from errors.
+The [static station builder](station-builder.md) composes these four functions.
 
 `tests/Test-ProtocolClient.ps1` tests transport-loss behavior with an in-process
 mock: exact whitespace/Unicode retention, IDs, non-overwriting files, one POST,

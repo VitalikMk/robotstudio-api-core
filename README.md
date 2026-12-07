@@ -191,6 +191,15 @@ Creation is available with virtual controllers when RAPID is confirmed stopped
 and motors off. Dimensions use metres; pose uses World metres/radians.
 See the [API contract](docs/primitives.md).
 
+## Build a static station from one specification
+
+`scripts/Build-Station.ps1` assembles a controller-free station from strict JSON:
+one catalog robot, primitive or trusted SAT Parts, modelling frames and one-time
+relative placement. It retains protocol-2 intents/IDs, verifies actual poses and
+bounds, saves to a separate test file and supports read-only reinspection without
+job history. It does not start controllers or motion. See the
+[builder contract and example](docs/station-builder.md).
+
 ## Contributing
 
 Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline tests and does not validate the add-in or RobotStudio integration.

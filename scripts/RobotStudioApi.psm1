@@ -111,4 +111,14 @@ function Invoke-RsApiIntent {
     Receive-RsApiJob -IntentPath $IntentPath -TokenPath $TokenPath -TimeoutSec $TimeoutSec
 }
 
-Export-ModuleMember -Function New-RsApiIntent,Invoke-RsApiIntent,Receive-RsApiJob
+function Get-RsApiResource {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Route,
+        [string]$TokenPath=(Join-Path $env:LOCALAPPDATA 'RobotStudioApiCore\token.txt'))
+    if($Route -cnotmatch '^/api/[a-zA-Z0-9/{}%-]+$'){throw 'Expected a local /api/ GET route'}
+    $response=Invoke-RsHttp -Method GET -Route $Route -TokenPath $TokenPath
+    if($response.status -ne 200){throw "GET $Route HTTP $($response.status)"}
+    return $response.value
+}
+
+Export-ModuleMember -Function New-RsApiIntent,Invoke-RsApiIntent,Receive-RsApiJob,Get-RsApiResource
