@@ -12,7 +12,7 @@ internal static class RequestPolicy
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(supplied ?? ""), Encoding.UTF8.GetBytes(expected))) return 401;
         if (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/grippers" or "/api/workobjects" or "/api/frames") return method is "GET" or "POST" ? 200 : 405;
-        if (route == "/api/parts/primitive") return method == "POST" ? 200 : 405;
+        if (route is "/api/parts/primitive" or "/api/parts/import-cad") return method == "POST" ? 200 : 405;
         if (route == "/api/station/save") return method == "POST" ? 200 : 405;
         if (StationLifecycleRequest.IsRoute(route)) return method == "POST" ? 200 : 405;
         if (route == "/api/projects") return method == "GET" ? 200 : 405;

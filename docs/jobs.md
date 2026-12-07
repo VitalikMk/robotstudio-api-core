@@ -3,6 +3,8 @@
 Every accepted POST now returns **202 `{jobId}`**, with a relative `Location`
 header on first admission. This includes formerly synchronous station creation,
 scene edits, targets, paths, tools, grippers, frames, workobjects and station save.
+The [CAD part import](cad-import.md) route also uses header-based IDs and the same
+durable admission/replay rules. File bytes are verified at execution, not on replay.
 GET representations and mutation payload fields are unchanged. Mutation success
 payloads now appear in `GET /api/jobs/{jobId}.result` when status is `done`.
 

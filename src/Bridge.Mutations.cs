@@ -126,6 +126,7 @@ public static partial class Bridge
                 var station = Station.ActiveStation ?? throw new SceneConflictException("No active station");
                 var scene = request.Scene ?? throw new InvalidOperationException("Missing validated request");
                 result = request.Route switch {
+                    "/api/parts/import-cad" => await ImportCad(station, scene.Cad!),
                     "/api/parts/primitive" => CreatePrimitive(station, scene.Primitive!),
                     "/api/parts/box" or "/api/parts/move" or "/api/parts/delete" => EditPart(station, request.Route, scene),
                     "/api/targets" => CreateTarget(station, scene),

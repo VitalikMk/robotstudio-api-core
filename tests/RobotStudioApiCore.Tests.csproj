@@ -22,4 +22,6 @@
   <ItemGroup><Compile Include="..\src\CoordinateRequest.cs" Link="CoordinateRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\GripperRequest.cs" Link="GripperRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\PrimitiveRequest.cs" Link="PrimitiveRequest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\CadImportRequest.cs" Link="CadImportRequest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\CadImportFile.cs" Link="CadImportFile.cs" /></ItemGroup>
 </Project>
