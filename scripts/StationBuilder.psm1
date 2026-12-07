@@ -170,6 +170,19 @@ function Read-RsBuild([string]$Directory) {
 
 function Get-RsBuildResource([string]$Route,[string]$TokenPath) {Get-RsApiResource -Route $Route -TokenPath $TokenPath}
 
+function Get-RsBuildLibraryPaths([string[]]$Models,[string]$TestStationDirectory) {
+    # Match the existing per-user RobotCatalog layout, independently of a redirected
+    # client LOCALAPPDATA. The host reports its own fixed test directory.
+    $localRoot=Split-Path -Parent (Split-Path -Parent $TestStationDirectory)
+    foreach($model in $Models){
+        $parts=$model.Split('/')
+        if($parts.Count -ne 2 -or !$parts[0].StartsWith('ABB.RobotStudio.Models.IRB',[StringComparison]::OrdinalIgnoreCase) -or
+            !$parts[1].StartsWith('IRB',[StringComparison]::OrdinalIgnoreCase) -or !$parts[1].EndsWith('.rslib',[StringComparison]::OrdinalIgnoreCase) -or
+            $parts[0].IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $parts[1].IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0){throw 'Unsupported retained robot catalog identifier'}
+        [IO.Path]::GetFullPath((Join-Path $localRoot ('ABB\DistributionPackages2\'+$parts[0]+'\RobotStudio\LibraryComponents\'+$parts[1])))
+    }
+}
+
 function Assert-RsBuildHost($Context,[string]$TokenPath,[switch]$Empty,[switch]$ReadOnly) {
     $status=Get-RsBuildResource '/api/status' $TokenPath
     $projects=Get-RsBuildResource '/api/projects' $TokenPath
@@ -180,8 +193,22 @@ function Assert-RsBuildHost($Context,[string]$TokenPath,[switch]$Empty,[switch]$
         return $status
     }
     $matches=@($projects.projects|Where-Object {$_.stationId -eq $Context.stationId -and $_.projectFile -ieq $Context.stationFile -and $_.isActive})
-    if(@($projects.projects).Count -ne 1 -or $matches.Count -ne 1 -or $matches[0].readOnly -or $matches[0].controllerCount -ne 0 -or $matches[0].transientObjectCount -ne 0 -or
+    if($matches.Count -ne 1 -or $matches[0].projectType -cne 'Station' -or $matches[0].projectId -ne $Context.stationId -or
+        $projects.activeProjectId -ne $Context.stationId -or $matches[0].readOnly -or $matches[0].controllerCount -ne 0 -or $matches[0].transientObjectCount -ne 0 -or
         $status.stationId -ne $Context.stationId -or $status.stationFile -ine $Context.stationFile){throw 'Expected only the same writable controller-free station/file with no transient objects'}
+    $models=if($Context.Contains('libraryModels')){@($Context.libraryModels)}else{@()}
+    $allowed=@(Get-RsBuildLibraryPaths $models $projects.testStationDirectory)
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($project in $projects.projects){
+        if([object]::ReferenceEquals($project,$matches[0])){continue}
+        # A library can report dirty even when loaded read-only by ABB. We never
+        # save/close it. Only the exact dependency of a confirmed imported robot
+        # is allowed; unrelated libraries and every other project still block.
+        if($project.projectType -cne 'GraphicComponentLibrary' -or $project.isActive -or !$project.readOnly -or
+            $null -ne $project.stationId -or $project.projectFile -notin $allowed -or !$seen.Add($project.projectFile)){
+            throw 'Unexpected open project; only the station and its expected read-only robot library may remain open'
+        }
+    }
     if($status.station.StartsWith('ST_Palletizing_80',[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($Context.stationFile).StartsWith('ST_Palletizing_80',[StringComparison]::OrdinalIgnoreCase)){throw 'Protected station'}
     $root=[IO.Path]::GetFullPath($projects.testStationDirectory)+[IO.Path]::DirectorySeparatorChar
     if(![IO.Path]::GetFullPath($Context.stationFile).StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){throw 'Builds must use API TestStations files'}
@@ -256,6 +283,28 @@ function Assert-RsBuildClose($Actual,$Expected,[double]$Tolerance=0.0000001) {
     }
 }
 
+function Get-RsBuildVerificationPolicy {
+    # Client acceptance bounds, not a claim about ABB tessellation accuracy.
+    return @{absoluteTolerance=0.0000001;curvedRadialInwardRelativeTolerance=0.01;curvedOutwardTolerance=0.0000001}
+}
+
+function Assert-RsBuildLocalBounds($Object,$Actual,$Expected) {
+    $policy=Get-RsBuildVerificationPolicy
+    foreach($side in @('min','max')){Assert-RsBuildVector $Actual.$side 1000000000}
+    for($i=0;$i -lt 3;$i++){
+        if($Actual.min[$i] -gt $Actual.max[$i]){throw 'Invalid actual local bounds ordering'}
+        $inward=$policy.absoluteTolerance
+        if($Object.kind -ceq 'sphere' -or ($Object.kind -ceq 'cylinder' -and $i -lt 2)){$inward+=[double]$Object.radius*$policy.curvedRadialInwardRelativeTolerance}
+        # Analytic envelope must contain the observed bounds (apart from numeric
+        # noise). Missing radial extent has a separate, bounded approximation
+        # allowance; cylinder height, boxes, CAD and all poses stay strict.
+        if($Actual.min[$i] -lt ($Expected.min[$i]-$policy.curvedOutwardTolerance) -or $Actual.min[$i] -gt ($Expected.min[$i]+$inward) -or
+            $Actual.max[$i] -gt ($Expected.max[$i]+$policy.curvedOutwardTolerance) -or $Actual.max[$i] -lt ($Expected.max[$i]-$inward)){
+            throw "Actual local bounds differ from specification: $($Object.key), axis $i"
+        }
+    }
+}
+
 function Get-RsBuildWorldBounds($Bounds,$Transform) {
     $min=@([double]::PositiveInfinity,[double]::PositiveInfinity,[double]::PositiveInfinity)
     $max=@([double]::NegativeInfinity,[double]::NegativeInfinity,[double]::NegativeInfinity)
@@ -287,8 +336,7 @@ function Read-RsBuildObjects($Spec,$Context,$Bindings,[string]$TokenPath,[switch
         if($type -ceq 'Part'){
             if(!$actual.hasGeometry -or !$actual.bounds.local.available -or !$actual.bounds.world.available){throw "Geometry/bounds unavailable: $($obj.key)"}
             $bounds=$expected[$obj.key].bounds
-            Assert-RsBuildClose $actual.bounds.local.min $bounds.min
-            Assert-RsBuildClose $actual.bounds.local.max $bounds.max
+            Assert-RsBuildLocalBounds $obj $actual.bounds.local $bounds
             $outer=Get-RsBuildWorldBounds $bounds $expected[$obj.key].transform
             foreach($side in @('min','max')){Assert-RsBuildVector $actual.bounds.world.$side 1000000000}
             for($i=0;$i -lt 3;$i++){
@@ -364,14 +412,15 @@ function Test-RsStationBuild {
         $id=[guid]::Empty
         if(!$result.bindings.Contains($obj.key) -or ![guid]::TryParse($result.bindings[$obj.key],[ref]$id) -or !$ids.Add($id)){throw 'Invalid retained object bindings'}
     }
-    $status=Assert-RsBuildHost $result $TokenPath -ReadOnly
+    $context=@{stationId=$result.stationId;stationFile=$result.stationFile;libraryModels=@($build.spec.objects|Where-Object kind -CEQ 'robot'|ForEach-Object {$_.model})}
+    $status=Assert-RsBuildHost $context $TokenPath -ReadOnly
     if($status.stationDirty){throw 'Saved build is now dirty'}
     $objects=Read-RsBuildObjects $build.spec $result $result.bindings $TokenPath -Complete
     $hash=Get-RsBuildSavedHash $result.stationFile
     if($hash -cne $result.savedSha256){throw 'Saved station bytes changed since build'}
-    $status=Assert-RsBuildHost $result $TokenPath -ReadOnly
+    $status=Assert-RsBuildHost $context $TokenPath -ReadOnly
     if($status.stationDirty){throw 'Station changed during verification'}
-    return [pscustomobject]@{stationId=$result.stationId;stationFile=$result.stationFile;savedSha256=$hash;verified=$true;objects=$objects;readOnly=$true;jobLookups=0;reopenedVerified=$false}
+    return [pscustomobject]@{stationId=$result.stationId;stationFile=$result.stationFile;savedSha256=$hash;verified=$true;objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);readOnly=$true;jobLookups=0;reopenedVerified=$false}
 }
 
 function Invoke-RsStationBuild {
@@ -388,7 +437,7 @@ function Invoke-RsStationBuild {
         if(Test-Path -LiteralPath (Join-Path $directory 'result.json')){return Test-RsStationBuild -RunDirectory $directory -TokenPath $TokenPath}
         # All input dependencies are checked before the first POST. The server independently rechecks CAD on execution.
         Assert-RsBuildAssets $spec $CadDirectory $TokenPath
-        $context=@{stationId=$null;stationFile=$null}
+        $context=@{stationId=$null;stationFile=$null;libraryModels=@()}
         if($spec.station.mode -ceq 'existing-empty'){$context.stationId=$spec.station.stationId;$context.stationFile=$spec.station.expectedStationFile}
         $bindings=[ordered]@{};$ready=[ordered]@{}
         foreach($step in $build.manifest.steps){
@@ -426,6 +475,7 @@ function Invoke-RsStationBuild {
                     if(![guid]::TryParse($objectId,[ref]$guid) -or $objectId -in @($bindings.Values)){throw 'Invalid/duplicate result object ID'}
                     $bindings[$key]=$objectId
                     $obj=@($spec.objects|Where-Object key -CEQ $key)[0]
+                    if($obj.kind -ceq 'robot'){$context.libraryModels=@($obj.model)}
                     if($obj.kind -ceq 'frame' -or $obj.pose.reference -ceq 'world'){$ready[$key]=$objectId}
                 } else {$ready[$key]=$bindings[$key]}
             }
@@ -437,7 +487,7 @@ function Invoke-RsStationBuild {
         if($status.stationDirty){throw 'Build did not finish clean'}
         $hash=Get-RsBuildSavedHash $context.stationFile
         $final=[ordered]@{version=1;buildSha256=$build.hash;name=$spec.name;stationId=$context.stationId;stationFile=$context.stationFile;bindings=$bindings;
-            objects=$objects;savedSha256=$hash;saved=$true;verified=$true;controllerCount=0;motionStarted=$false;collisionChecked=$false;reopenedVerified=$false;completedUtc=[DateTimeOffset]::UtcNow}
+            objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);savedSha256=$hash;saved=$true;verified=$true;controllerCount=0;motionStarted=$false;collisionChecked=$false;reopenedVerified=$false;completedUtc=[DateTimeOffset]::UtcNow}
         Write-RsBuildJson (Join-Path $directory 'result.json') $final
         return [pscustomobject]$final
     } finally {$lock.Dispose();Write-Progress -Activity 'Station build' -Completed}

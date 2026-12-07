@@ -17,22 +17,26 @@ try {
         @{key='post';kind='cylinder';name='Post';radius=.1;height=.2;pose=@{reference='world';translation=@(1,0,0);rotation=@(0,0,0)}},
         @{key='ball';kind='sphere';name='Ball';radius=.05;pose=@{reference='world';translation=@(2,0,0);rotation=@(0,0,0)}},
         @{key='cad';kind='cad';name='Cad';sourceFile='input.sat';sha256=$hash;scaleFactor=1;expectedLocalBounds=@{min=@(0,0,0);max=@(.1,.05,.02)};pose=@{reference='world';translation=@(3,0,0);rotation=@(0,0,([Math]::PI/2))}},
-        @{key='robot';kind='robot';model='mock/model.rslib';pose=$world}
+        @{key='robot';kind='robot';model='ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib';pose=$world}
     )}
     $path=Write-Spec $spec 'valid'
     & $module {
         function script:Reset-Mock {
-            $script:api=@{stationId=$null;file=$null;dirty=$false;objects=@{};jobs=@{};posts=0;lookups=0;failRoute=$null;missing=$false;lost=$false;catalog=$true;controllers=0;time=0;badGeometry=$false;hash=('A'*64)}
+            $script:api=@{stationId=$null;file=$null;dirty=$false;objects=@{};jobs=@{};posts=0;lookups=0;failRoute=$null;missing=$false;lost=$false;lostRoute='/api/parts/primitive';catalog=$true;controllers=0;time=0;badGeometry=$false;hash=('A'*64);extraProjects=@()}
         }
         function script:Get-RsBuildSavedHash($Path){return $script:api.hash}
         function script:Get-RsBuildResource($Route,$TokenPath){
             $a=$script:api
             switch -CaseSensitive ($Route){
                 '/api/status' {return @{stationId=$a.stationId;stationFile=$a.file;station='Mock';stationDirty=$a.dirty;mutationProtocolVersion=2;journalAvailable=$true}}
-                '/api/projects' {return @{testStationDirectory='C:\MockTestStations';simulationState='Ready';simulationTimeMilliseconds=$a.time;projects=@(if($a.stationId){@{stationId=$a.stationId;projectFile=$a.file;isActive=$true;readOnly=$false;controllerCount=$a.controllers;transientObjectCount=0}})}}
+                '/api/projects' {
+                    # Real Invoke-WebRequest JSON produces PSCustomObject entries.
+                    $inventory=@{testStationDirectory='C:\MockLocal\RobotStudioApiCore\TestStations';activeProjectId=$a.stationId;simulationState='Ready';simulationTimeMilliseconds=$a.time;projects=@(if($a.stationId){@{projectId=$a.stationId;projectType='Station';stationId=$a.stationId;projectFile=$a.file;isActive=$true;readOnly=$false;controllerCount=$a.controllers;transientObjectCount=0}})+@($a.extraProjects)}
+                    return ($inventory|ConvertTo-Json -Depth 10|ConvertFrom-Json)
+                }
                 '/api/simulation' {return @{stationId=$a.stationId;state='Ready';timeMilliseconds=$a.time}}
                 '/api/controllers' {return @{stationId=$a.stationId;controllers=@(if($a.controllers){@{controllerId='must-not-start'}})}}
-                '/api/library/robots' {return @{models=@(if($a.catalog){@{model='mock/model.rslib'}})}}
+                '/api/library/robots' {return @{models=@(if($a.catalog){@{model='ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib'}})}}
                 '/api/objects' {return @{stationId=$a.stationId;objects=@($a.objects.Values|Where-Object type -CNE 'Frame'|ForEach-Object {@{id=$_.objectId}})}}
                 '/api/frames' {return @{stationId=$a.stationId;frames=@($a.objects.Values|Where-Object type -CEQ 'Frame'|ForEach-Object {@{frameId=$_.objectId}})}}
                 default {
@@ -52,10 +56,10 @@ try {
             $failed=$a.failRoute -ceq $intent.route
             if($failed){$result=$null}
             elseif($intent.route -ceq '/api/station/create-test'){
-                $a.stationId='{11111111-1111-1111-1111-111111111111}';$a.file='C:\MockTestStations\new\API_Core_Test_new.rsstn'
+                $a.stationId='{11111111-1111-1111-1111-111111111111}';$a.file='C:\MockLocal\RobotStudioApiCore\TestStations\new\API_Core_Test_new.rsstn'
                 $result=@{stationId=$a.stationId;stationFile=$a.file}
             } elseif($intent.route -ceq '/api/station/save-as'){
-                $a.file='C:\MockTestStations\copy\API_Core_Test_StaticTest.rsstn'
+                $a.file='C:\MockLocal\RobotStudioApiCore\TestStations\copy\API_Core_Test_StaticTest.rsstn'
                 $result=@{stationId=$a.stationId;stationFile=$a.file;saved=$true}
             } elseif($intent.route -ceq '/api/station/save'){
                 $a.dirty=$false;$result=@{stationId=$a.stationId;stationFile=$a.file;saved=$true;stationDirty=$false}
@@ -69,13 +73,22 @@ try {
                 $id=[guid]::NewGuid().ToString('B');$type='Part'
                 $pose=if($b.Contains('pose')){$b.pose}else{@{reference='world';translation=$b.translation;rotation=$b.rotation}};$bounds=$null;$geometry=$null
                 if($intent.route -ceq '/api/frames'){$type='Frame';$pose=$b.pose;$name=$b.name}
-                elseif($intent.route -ceq '/api/robots'){$type='Mechanism';$name='MockRobot'}
+                elseif($intent.route -ceq '/api/robots'){
+                    $type='Mechanism';$name='MockRobot'
+                    # Inventory shape observed after live rslib import, including
+                    # SDK isDirty=true on the nonactive read-only dependency.
+                    $a.extraProjects=@(@{projectId='{22222222-2222-2222-2222-222222222222}';projectType='GraphicComponentLibrary';
+                        projectFile='C:\MockLocal\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB120-1.1\RobotStudio\LibraryComponents\IRB120_3_58_G_01.rslib';
+                        isActive=$false;isDirty=$true;readOnly=$true;stationId=$null;controllerCount=$null;transientObjectCount=$null})
+                }
                 else {
                     $name=$b.name;$geometry=$true
                     switch -CaseSensitive ($name){
                         Block {$local=@{min=@(0,0,0);max=@(.1,.05,.02)};$wb=$local}
-                        Post {$local=@{min=@(-.1,-.1,0);max=@(.1,.1,.2)};$wb=@{min=@(.9,-.1,0);max=@(1.1,.1,.2)}}
-                        Ball {$local=@{min=@(-.05,-.05,-.05);max=@(.05,.05,.05)};$wb=@{min=@(1.95,-.05,-.05);max=@(2.05,.05,.05)}}
+                        # Cylinder approximation is synthetic; sphere is the
+                        # tester's observed 25-mm bounds scaled to this 50-mm radius.
+                        Post {$local=@{min=@(-.0995,-.0998,0);max=@(.0995,.0998,.2)};$wb=@{min=@(.9005,-.0998,0);max=@(1.0995,.0998,.2)}}
+                        Ball {$local=@{min=@(-.0498292236328125,-.049659030914306644,-.05);max=@(.0498292236328125,.049659030914306644,.05)};$wb=@{min=@(1.9501707763671875,-.049659030914306644,-.05);max=@(2.0498292236328125,.049659030914306644,.05)}}
                         Cad {$local=@{min=@(0,0,0);max=@(.1,.05,.02)};$wb=@{min=@(2.95,0,0);max=@(3,.1,.02)}}
                         default {throw 'Unexpected mock object'}
                     }
@@ -89,7 +102,7 @@ try {
             }
             $job=@{status=$(if($failed){'failed'}else{'done'});jobId=$intent.requestId;outcomeUncertain=$failed;result=$result}
             $a.jobs[$intent.requestId]=$job
-            if($a.lost -and $intent.route -ceq '/api/parts/primitive'){$a.lost=$false;throw 'Simulated interruption after committed remote creation'}
+            if($a.lost -and $intent.route -ceq $a.lostRoute){$a.lost=$false;throw 'Simulated interruption after committed remote creation'}
             return @{Job=$job}
         }
         function script:Receive-RsApiJob($IntentPath,$TokenPath,$TimeoutSec){
@@ -114,6 +127,35 @@ try {
     & $module {$script:api.hash='B'*64}
     Reject {Test-RsStationBuild -RunDirectory $run} 'Changed saved bytes accepted'
     & $module {$script:api.hash='A'*64}
+    $libraries=& $module {$script:api.extraProjects|ConvertTo-Json -Depth 10 -AsArray}
+    foreach($mode in @('writable','active','foreign-model','outside-root','foreign-project','duplicate-library','same-id-station')){
+        & $module {param($Json,$Mode)
+            $projects=@(ConvertFrom-Json -InputObject $Json -AsHashtable)
+            $intruder=@(ConvertFrom-Json -InputObject $Json -AsHashtable)
+            $intruder=$intruder[0]
+            switch($Mode){
+                writable {$intruder.readOnly=$false;$projects=@($intruder)}
+                active {$intruder.isActive=$true;$projects=@($intruder)}
+                foreign-model {$intruder.projectFile=$intruder.projectFile.Replace('IRB120_3_58_G_01.rslib','IRB120T_3_58_G_01.rslib');$projects=@($intruder)}
+                outside-root {$intruder.projectFile=$intruder.projectFile.Replace('C:\MockLocal','D:\Foreign');$projects=@($intruder)}
+                foreign-project {$intruder.projectId='{33333333-3333-3333-3333-333333333333}';$intruder.projectType='OtherDocument';$projects+=@($intruder)}
+                duplicate-library {$intruder.projectId='{33333333-3333-3333-3333-333333333333}';$projects+=@($intruder)}
+                same-id-station {$intruder.projectId=$script:api.stationId;$intruder.stationId=$script:api.stationId;$intruder.projectType='Station';$intruder.projectFile='C:\OtherCopy.rsstn';$projects+=@($intruder)}
+            }
+            $script:api.extraProjects=$projects
+        } $libraries $mode
+        Reject {Test-RsStationBuild -RunDirectory $run} "Unsafe open project accepted: $mode"
+    }
+    & $module {param($Json)
+        $script:api.extraProjects=@(ConvertFrom-Json -InputObject $Json -AsHashtable)
+        $context=@{stationId=$script:api.stationId;stationFile=$script:api.file;libraryModels=@()}
+        $rejected=$false;try {Assert-RsBuildHost $context 'unused'|Out-Null}catch{$rejected=$true}
+        if(!$rejected){throw 'Library accepted without a confirmed robot import'}
+        $script:api.extraProjects=@() # Host may unload the dependency after reopening.
+    } $libraries
+    Assert ((Test-RsStationBuild -RunDirectory $run).verified) 'Reopened scene required a still-open library project'
+    & $module {param($Json) $script:api.extraProjects=@(ConvertFrom-Json -InputObject $Json -AsHashtable)} $libraries
+    Assert ((& $module {$script:api.posts}) -eq $posts) 'Project-guard reinspection issued POST'
     & $module {$entry=@($script:api.objects.Values|Where-Object name -CEQ 'Block')[0];$entry.pose.world.translation[0]+=.01}
     Reject {Test-RsStationBuild -RunDirectory $run} 'Changed saved pose accepted'
     [IO.File]::WriteAllText($cad,'mock trusted CAD bytes')
@@ -157,15 +199,27 @@ try {
     Assert ((& $module {@($script:api.jobs.Values|Where-Object {$_.result -and $_.result.ContainsKey('stationDirty')}).Count}) -eq 0) 'Final save issued before geometry verification'
 
     $existing=Get-Content -Raw -LiteralPath $path|ConvertFrom-Json -AsHashtable
-    $existing.station=@{mode='existing-empty';stationId='{11111111-1111-1111-1111-111111111111}';expectedStationFile='C:\MockTestStations\empty\API_Core_Test_empty.rsstn'}
+    $existing.station=@{mode='existing-empty';stationId='{11111111-1111-1111-1111-111111111111}';expectedStationFile='C:\MockLocal\RobotStudioApiCore\TestStations\empty\API_Core_Test_empty.rsstn'}
     $existingPath=Write-Spec $existing 'existing'
-    & $module {Reset-Mock;$script:api.stationId='{11111111-1111-1111-1111-111111111111}';$script:api.file='C:\MockTestStations\empty\API_Core_Test_empty.rsstn';$script:api.dirty=$true}
+    & $module {Reset-Mock;$script:api.stationId='{11111111-1111-1111-1111-111111111111}';$script:api.file='C:\MockLocal\RobotStudioApiCore\TestStations\empty\API_Core_Test_empty.rsstn';$script:api.dirty=$true}
     $run=Join-Path $root 'dirty';New-RsStationBuild $existingPath $run|Out-Null
     Reject {Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root} 'Dirty existing-empty station accepted'
     Assert ((& $module {$script:api.posts}) -eq 0) 'Dirty source mutated'
     & $module {$script:api.dirty=$false}
     $existingResult=Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root
     Assert ($existingResult.verified -and (& $module {$script:api.posts}) -eq 9) 'Existing-empty build did not save to a separate file'
+
+    # Robot-first reproduces the tester's failure before table.create. Simulate
+    # losing the import completion locally: resume must GET that same robot ID.
+    $robotFirst=Get-Content -Raw -LiteralPath $path|ConvertFrom-Json -AsHashtable
+    $robotFirst.objects=@($robotFirst.objects|Where-Object kind -CEQ 'robot')+@($robotFirst.objects|Where-Object kind -CNE 'robot')
+    $robotPath=Write-Spec $robotFirst 'robot-first'
+    & $module {Reset-Mock;$script:api.lost=$true;$script:api.lostRoute='/api/robots'}
+    $run=Join-Path $root 'robot-first';New-RsStationBuild $robotPath $run|Out-Null
+    Reject {Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root} 'Robot completion loss not surfaced'
+    Assert ((& $module {$script:api.posts}) -eq 3) 'Import interruption should leave three accepted steps'
+    $resumed=Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root
+    Assert ($resumed.verified -and (& $module {$script:api.posts}) -eq 10 -and (& $module {$script:api.lookups}) -eq 3) 'Read-only library blocked continuation or robot import was duplicated'
 
     $valid=Get-Content -Raw -LiteralPath $path
     foreach($bad in @(
@@ -182,6 +236,25 @@ try {
         Reject {New-RsStationBuild $badPath (Join-Path $root ('bad-'+[guid]::NewGuid().ToString('N')))} 'Malformed specification accepted'
     }
     & $module {
+        # Literal bounds from the independent live report, radius 0.025 m.
+        $sphere=@{key='observedSphere';kind='sphere';radius=.025}
+        $ideal=@{min=@(-.025,-.025,-.025);max=@(.025,.025,.025)}
+        $observed=@{min=@(-.02491461181640625,-.024829515457153322,-.025);max=@(.02491461181640625,.024829515457153322,.025)}
+        Assert-RsBuildLocalBounds $sphere $observed $ideal
+        foreach($bad in @(
+            @{min=@(-.02,-.025,-.025);max=@(.02,.025,.025)}, # undersized beyond the radial allowance
+            @{min=@(-.0251,-.025,-.025);max=@(.0251,.025,.025)}, # oversized
+            @{min=@(.01,-.025,-.025);max=@(-.01,.025,.025)}, # reversed
+            @{min=@([double]::NaN,-.025,-.025);max=@(.025,.025,.025)}
+        )){
+            $rejected=$false;try{Assert-RsBuildLocalBounds $sphere $bad $ideal}catch{$rejected=$true}
+            if(!$rejected){throw 'Invalid sphere dimensions accepted'}
+        }
+        $cylinder=@{key='cylinder';kind='cylinder';radius=.025;height=.05}
+        $ideal=@{min=@(-.025,-.025,0);max=@(.025,.025,.05)}
+        Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.05)} $ideal
+        $rejected=$false;try{Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.0499)} $ideal}catch{$rejected=$true}
+        if(!$rejected){throw 'Cylinder height was given the radial approximation allowance'}
         # A nonplanar independent composition: Rz(90) followed by Ry(90).
         $p=Get-RsBuildTransform @{translation=@(1,2,3);rotation=@(0,0,([Math]::PI/2))}
         $l=Get-RsBuildTransform @{translation=@(1,2,3);rotation=@(0,([Math]::PI/2),0)}
@@ -189,7 +262,7 @@ try {
         Assert-RsBuildClose $t.t @(-1,3,6)
         Assert-RsBuildClose $t.r @(0,-1,0,0,0,1,-1,0,0)
     }
-    'Passed station builder: strict specification, independent transforms/bounds, all static kinds, aliases, save, same-ID recovery without duplicate POST, uncertain/missing stop, dependency/host preflight, read-only reinspection without CAD/jobs, concurrent-run lock.'
+    'Passed station builder: strict specification, transforms/bounds, static kinds, aliases/save, same-ID recovery, uncertain/missing stop, host/asset guards, read-only reinspection, lock; robot-library inventory and robot-first resume, foreign-project rejection, observed sphere AABB and bounded radial cylinder approximation with strict height.'
 } finally {
     Remove-Module $module
     $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'

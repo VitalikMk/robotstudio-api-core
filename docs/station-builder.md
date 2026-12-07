@@ -133,8 +133,21 @@ steps, project closing or automatic restart recovery are issued. Keep the direct
 and inspect the retained ID and `/api/jobs/{id}/state` before deciding recovery.
 
 Host checks require protocol 2, available journal for writes, the same station ID
-AND file, one unprotected writable project, zero controllers/transient objects,
-and inactive simulator at time zero. Earlier routes keep their own checks. The
+AND file, one unprotected writable Station, zero controllers/transient objects,
+and inactive simulator at time zero. After a confirmed robot import, the guard also
+allows its exact nonactive read-only `GraphicComponentLibrary` project. Its path
+must match the selected catalog model under the host's per-user ABB package root,
+derived from the host-reported TestStations directory, using the existing
+`<package>/RobotStudio/LibraryComponents/<file>.rslib` layout. This does not rely
+on the client's possibly redirected LOCALAPPDATA. No other project, writable
+library, foreign model/path, or duplicate library project is allowed. Before a
+confirmed robot import, no library exception applies. On saved-build reinspection
+the specification and retained robot binding identify the allowed dependency;
+no job lookup is needed. A reopened station may also have no library project.
+
+ABB can report `isDirty:true` on this read-only dependency. That flag does not
+authorize saving, closing or discarding its state: the builder does none of these.
+It only saves the target Station. Earlier routes keep their own checks. The
 builder adds no generic SDK/command execution, VC, RAPID, motor, simulation,
 attachment, gripper-signal or synchronization operations.
 
@@ -146,16 +159,34 @@ compares station/file, root parent, type, requested name, World position and rot
 matrix with 1e-7 absolute tolerance. Rotation matrices account for equivalent Euler
 representations. Parts require geometry and available local/World bounds.
 
-Local bounds match primitive dimensions or the declared CAD bounds. Box World
-bounds match transformed corners. Other World bounds must be finite/ordered and
-lie within the transformed local bounding box; this does not assert exact tight
-bounds of curved or arbitrary CAD geometry. Explicit `expectedWorldBounds` adds
-an exact comparison. Robot geometry/link correctness and dimensions are not
+Box and CAD local bounds match the requested dimensions or declared CAD bounds
+within 1e-7 m. The independent 2026-12-07 test observed that a correctly created
+sphere of radius 0.025 m reports radial AABB extents of 0.02491461181640625 m and
+0.024829515457153322 m. Comparing these observations to ideal radius with the pose
+tolerance rejects a valid created object. The SDK's internal approximation cause
+and a universal precision guarantee have not been established by that observation.
+
+For `sphere` on all local axes and `cylinder` on local X/Y only, the builder uses a
+separate **client acceptance policy**: each AABB face may lie inward from the ideal
+radial envelope by at most **1% of the requested radius + 1e-7 m**. Outward deviation
+is limited to 1e-7 m. Cylinder Z base/height, box/CAD dimensions, and every position
+and rotation retain 1e-7 absolute tolerance. Bounds must remain finite and ordered.
+This detects missing/grossly incorrect geometry; AABB within this allowance does
+not prove an exact solid radius or ABB kernel accuracy. In particular this is not
+a measured cylinder SDK precision guarantee: cylinder live acceptance remains
+separate. Explicit `expectedWorldBounds` is still compared at 1e-7 m.
+
+Box World bounds match transformed corners. Other World bounds must be finite/
+ordered and lie within the transformed expected local envelope; this does not
+assert exact tight bounds of curved or arbitrary CAD geometry. Robot geometry/link
+correctness and dimensions are not
 inferred from its catalog entry: only its root type and World pose are verified.
 The complete inventory also rejects unexpected root graphic objects and frames.
 
 Final save must finish clean. `result.json` includes name-to-ID `bindings`, actual
-object snapshots, station path, saved SHA-256, saved/verified flags and explicit
+object snapshots, station path, saved SHA-256, saved/verified flags, the applied
+`verificationPolicy` (absolute tolerance, curved radial inward relative tolerance,
+and outward tolerance), and explicit
 `collisionChecked:false`, `motionStarted:false`, `reopenedVerified:false`.
 SHA reading uses shared read/write/delete access compatible with the host's file
 handle. A sequence of reads and a hash is not an atomic snapshot against external
@@ -177,3 +208,11 @@ the builder does not repair them automatically.
 Offline checks: `./tests/Test-StationBuilder.ps1` and
 `./tests/Test-ProtocolClient.ps1`. These use simulated HTTP/model outcomes; a live
 build and a host reopen are separate acceptance checks.
+
+Regression coverage includes the real read-only/dirty library inventory shape,
+robot-first continuation with retained IDs, rejection of foreign/writable/active/
+duplicate projects (including a different station copy with the same station ID),
+the observed sphere bounds above, a synthetic approximate-cylinder case and
+negative checks for missing radial extent, oversize, invalid bounds and wrong height.
+The fixes change client validation only. Existing plans/intents keep their exact
+IDs and JSON; neither they nor the add-in DLL need migration or replacement.
