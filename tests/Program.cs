@@ -3,6 +3,7 @@ using RobotStudioApiCore;
 DurableJobTests.Run();
 CadImportTests.Run();
 ObjectOperationTests.Run();
+StationOpenTests.Run();
 const string token = "test-secret";
 var hashDirectory = Path.Combine(Path.GetTempPath(), "api-core-hash-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(hashDirectory);

@@ -91,7 +91,9 @@ expected station ID, nullable `activeStationMatches`, current station/project ID
 dirty/file/controller/simulator state, recorded object IDs with nullable presence,
 current name/type/parent/pose and Part geometry flag where applicable, plus test-file
 existence/hash and nullable comparison with a recorded hash. No station is opened,
-saved or switched. Only files within the guarded API test root are hashed. Missing
+saved or switched. Lifecycle output files are hashed within the guarded API test
+root; an open job may also hash its exact recorded local `.rsstn` input outside
+that root, including after failure. No arbitrary path is accepted on GET. Missing
 or mismatched active stations produce unknown object presence, not “absent”. Root
 object observations are capped at 256 with `objectsTruncated`; GET objects remains
 available for full inspection.

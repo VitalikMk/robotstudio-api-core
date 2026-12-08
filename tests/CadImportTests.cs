@@ -82,7 +82,11 @@ internal static class CadImportTests
                 using var process = System.Diagnostics.Process.Start(start)!;
                 process.WaitForExit();
                 if (process.ExitCode != 0) throw new Exception("Cannot prepare CAD junction rejection test");
-                try { RejectArgument(() => { using var ignored = CadImportFile.OpenVerified(link, "fixture.sat", actualHash); }); }
+                try
+                {
+                    RejectArgument(() => { using var ignored = CadImportFile.OpenVerified(link, "fixture.sat", actualHash); });
+                    RejectArgument(() => StationOpenFilePolicy.Validate(Path.Combine(link, "Ordinary station.rsstn")));
+                }
                 finally { Directory.Delete(link); }
             }
         }

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace RobotStudioApiCore;
 
 internal sealed record StationLifecycleRequest(string RequestId, string? StationId, string? ExpectedStationFile,
-    string? Name, string? StationFile, string? ExpectedSha256)
+    string? Name, string? StationFile, string? ExpectedSha256, bool ReadOnly = false)
 {
     internal static bool IsRoute(string route) => route is "/api/station/copy" or "/api/station/save-as" or "/api/station/open";
 
@@ -17,7 +17,7 @@ internal sealed record StationLifecycleRequest(string RequestId, string? Station
         if (root.ValueKind != JsonValueKind.Object) throw new FormatException();
         var opening = route == "/api/station/open";
         string[] allowed = opening
-            ? ["requestId", "stationFile", "expectedSha256", "acknowledgeControllerStartup"]
+            ? ["requestId", "stationFile", "expectedSha256", "acknowledgeControllerStartup", "readOnly"]
             : ["requestId", "stationId", "expectedStationFile", "name"];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in root.EnumerateObject())
@@ -36,7 +36,13 @@ internal sealed record StationLifecycleRequest(string RequestId, string? Station
             if (hash.Length != 64 || hash.Any(c => !Uri.IsHexDigit(c)) ||
                 !root.TryGetProperty("acknowledgeControllerStartup", out var consent) || consent.ValueKind != JsonValueKind.True)
                 throw new FormatException();
-            return new(id, null, null, null, Text("stationFile", 1024), hash.ToUpperInvariant());
+            bool readOnly = false;
+            if (root.TryGetProperty("readOnly", out var mode))
+            {
+                if (mode.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new FormatException();
+                readOnly = mode.GetBoolean();
+            }
+            return new(id, null, null, null, Text("stationFile", 1024), hash.ToUpperInvariant(), readOnly);
         }
         var station = Text("stationId", 128);
         if (!root.TryGetProperty("expectedStationFile", out var file)) throw new FormatException();

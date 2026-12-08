@@ -29,6 +29,18 @@ loads a source CAD file, opens a station, writes a model or updates a job.
 
 ## CAD primitive properties
 
+**Current status: disabled pending read-only validation.** Independent acceptance
+of 01c6502 observed stationDirty false -> true during GET, and SupportA Volume
+differed by 30.15 ppm from the analytic value. The exact getter/cause was not
+isolated. The updated add-in advertises `primitiveInspectionVersion:0` and
+`primitiveInspectionState:DisabledPendingReadOnlyValidation`; Part `primitive`
+returns `{available:false,reason:DisabledPendingReadOnlyValidation}` without
+reading Body count/type/volume/area/transform. Non-Part returns null. No dirty
+flag is reset and no automatic save is issued. This mitigates the unaccepted
+getter path; removal of the dirty observation still needs a controlled live check.
+
+The following describes the suspended 01c6502 reader, not current availability:
+
 The updated `GET /api/status` advertises `primitiveInspectionVersion:1`.
 `GET /api/objects/{id}` additionally returns `primitive` for Part, null for other
 types. This is independent of the existing `bounds` and `hasGeometry` fields.

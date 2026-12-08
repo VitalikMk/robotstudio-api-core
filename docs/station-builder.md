@@ -6,8 +6,17 @@ the builder validates and executes that specification. It does not interpret pro
 choose missing engineering dimensions, or provide a new HTTP mega-operation.
 API Core owns this client contract; RobotStudio's live model and saved file remain
 authoritative. The orchestration remains client-side. Curved-primitive validation
-requires the updated add-in exposing `primitiveInspectionVersion:1`; box/CAD-only
+requires an accepted add-in exposing `primitiveInspectionVersion:1`; box/CAD-only
 builds and catalog expansion can use the earlier protocol-2 add-in.
+
+**Curved acceptance is currently blocked.** Independent testing of 01c6502 found
+~30.15 ppm Volume error for SupportA against a 1 ppm criterion, and a clean to
+dirty transition during GET. CAD inspection is disabled (capability 0) until getter
+effects and a justified measurement criterion are established. No tolerance was
+silently increased and no dirty flag was reset. Cylinder/sphere builds stop before
+POST; box/CAD/frame/catalog scenarios remain available. Direct primitive creation
+is separate from builder acceptance. The policy-2 formulas below describe the
+suspended attempt, not proven SDK accuracy.
 
 Specification version 1 describes explicit objects. Version 2 adds reusable local
 component catalogs and placement relative to named local anchors, expanded into

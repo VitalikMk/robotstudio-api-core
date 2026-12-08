@@ -250,7 +250,7 @@ function Assert-RsBuildAssets($Spec,[string]$CadDirectory,[string]$TokenPath) {
         $status=Get-RsBuildResource '/api/status' $TokenPath
         $version=if($status -is [Collections.IDictionary]){$status['primitiveInspectionVersion']}
             elseif($status.PSObject.Properties.Name -contains 'primitiveInspectionVersion'){$status.primitiveInspectionVersion}else{$null}
-        if($version -ne 1){throw 'Curved primitives require the updated API DLL with primitiveInspectionVersion=1; no POST was issued'}
+        if($version -ne 1){throw 'Curved primitive verification is unavailable: primitiveInspectionVersion=1 is required. Inspect primitiveInspectionState; CAD inspection may be disabled pending validation. No POST was issued.'}
     }
     $robots=@($Spec.objects|Where-Object kind -CEQ 'robot')
     if($robots.Count){

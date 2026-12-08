@@ -1,4 +1,4 @@
-# Test station lifecycle
+# Station lifecycle
 
 Experimental operations use public ABB `Project.OpenProjects`,
 `Station.SaveCopyAs(path, false)`, `Station.SaveAs(path)` and awaited
@@ -16,6 +16,11 @@ before choosing a separate recovery scenario. Ordinary host opening is separate
 from this experimental SDK endpoint; cold creation testing does not validate
 cold SDK opening. No automatic service initialization/private API workaround or
 automatic retry is implemented.
+
+Opening now accepts a caller-selected absolute local `.rsstn` outside TestStations,
+including Unicode/spaces, and optional `readOnly`. Copy/Save As destinations remain
+restricted to the API test root. This scope change does **not** fix the cold SDK
+loader. See the [Russian opening guide](station-opening.md).
 
 ## Inventory before changing the session
 
@@ -95,19 +100,23 @@ fails if a file genuinely denies reading; an empty or fabricated hash is never
 returned. A hash is a read of the saved bytes, not a filesystem-wide transaction:
 do not save or replace the file concurrently from another process.
 
-## Open a saved test station
+## Open a saved local station
 
 `POST /api/station/open` accepts:
 
 ```json
-{"requestId":"112233445566778899aabbccddeeff00","stationFile":"<copy result.stationFile>","expectedSha256":"<copy result.sha256>","acknowledgeControllerStartup":true}
+{"requestId":"112233445566778899aabbccddeeff00","stationFile":"D:\\Stations\\Моя станция.rsstn","expectedSha256":"<64 hex SHA-256>","acknowledgeControllerStartup":true,"readOnly":true}
 ```
 
-All fields are required. File string length is at most 1024; SHA-256 must be 64
-hexadecimal characters, compared case-insensitively. The same test-path rules
-apply, with an `API_Core_Test_` filename containing ASCII letters, digits and
-underscores before `.rsstn`. The file must exist and its hash must match.
-The hash detects a changed file before loading, not all external dependencies.
+All fields except `readOnly` are required. `readOnly` is an optional strict boolean,
+default false to preserve existing requests. File string length is at most 1024;
+SHA-256 must be 64 hexadecimal characters, compared case-insensitively. File must
+be an existing absolute local `.rsstn`, with no fixed directory or filename prefix.
+Spaces/Unicode and other local drives are supported by the path policy. Relative,
+UNC/device/stream paths, reserved or ambiguous Windows path segments, links/
+junctions at existing ancestors and ST_Palletizing_80* filenames are rejected.
+The file is hashed before and after SDK load; external dependencies are not hashed.
+These observations are not an atomic lock against other processes rewriting input.
 
 Opening requires **no open SDK projects**, no active project, inactive simulator,
 and zero simulator time. It does not close or replace an existing project or clear
@@ -118,18 +127,32 @@ an agreed test scenario. Do not call this route on a station with a controller
 until its startup, stop and recovery scenario is authorized. Use a controller-free
 station for static lifecycle checks.
 
-The bridge awaits SDK load on the UI context, checks the open project set,
+The bridge awaits SDK load with the requested read-only mode on the UI context,
+checks the exact loaded file and project set (the Station plus only its actually
+referenced read-only GraphicComponentLibraries),
 activates the station, and creates its own graphical view, as `create-test` does.
 This does not promise the full native project-window workflow. It does not call
 controller start, RAPID, motor, synchronization or simulator commands.
 
 The completed result contains `stationId`, `stationFile`, `stationDirty`,
-`opened: true`, `controllerStartupAcknowledged: true`, `simulationState`,
+`opened: true`, `controllerStartupAcknowledged: true`, `readOnly` (actual mode),
+`sha256`, `openedProjectIds`, `simulationState`,
 `controllers` (the `/api/controllers/state` representation), `mappings`
 (`controllerId`, `mappingState`, `systemState`, `mechanicalUnits` with `name` and
 `robotId`, nullable if unmapped), and an inspection reminder. An open success
 means loaded, not ready for edits: inspect mapping, RAPID, motors and dirty state
 again. Unavailable controller state is unknown, never inferred stopped/off.
+
+Failures after SDK invocation attempt a local diagnostic file under
+`%LOCALAPPDATA%/RobotStudioApiCore/Diagnostics/StationOpen/<jobId>.failure.json`.
+It records up to eight exception types/HResults/stacks (12000 chars each), never
+exception messages, request JSON, tokens or headers. Existing files are not replaced;
+logging failure does not mask the operation error. HTTP diagnostics remain limited
+to type/HResult. This is evidence for cold-start diagnosis, not automatic recovery.
+
+`GET /api/jobs/{id}/state` may hash this open job's exact recorded input station
+outside TestStations, including after failure. It does not open/save the file or
+accept an arbitrary path on GET. Other lifecycle file evidence stays in TestStations.
 
 ## Cold creation
 

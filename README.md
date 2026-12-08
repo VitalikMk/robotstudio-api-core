@@ -177,6 +177,11 @@ and response semantics.
 ID and expected-file checks. Controller/RAPID data is not saved by this operation.
 See the [save contract](docs/station-save.md).
 
+`POST /api/station/open` accepts caller-selected absolute local `.rsstn` paths
+outside the API test directory, with SHA verification and optional read-only mode.
+It requires no open projects and retains the known cold SDK load limitation.
+See the [Russian opening guide](docs/station-opening.md).
+
 ## Smart Component gripper preparation
 
 `GET/POST /api/grippers` reads or prepares a disabled gripper assembly using ABB

@@ -52,6 +52,10 @@ separate observation. An older DLL lacks this inspection capability; the builder
 rejects curved builds before POST until the new add-in is loaded. A done creation
 job alone does not establish the inspected physical properties or their persistence.
 
+That inspection attempt failed native acceptance (Volume discrepancy and dirty
+transition during GET) and is currently disabled. Direct creation requests are
+unchanged, but the builder's curved acceptance remains blocked before POST.
+
 Invalid body/media type/size or missing request ID gives HTTP 400. State and
 name conflicts become failed jobs, without uncertainty if rejected before mutation.
 SDK/geometry failures retain stage and observed state. For 401/403/405/409/503

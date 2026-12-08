@@ -46,6 +46,7 @@ public static partial class Bridge
                 pose = pose.HasValue ? CoordinateSnapshot(pose.Value, "world") : null };
         }).ToArray();
         string? recordedFile = Text(result, "stationFile");
+        if (recordedFile == null && job.Route == "/api/station/open") recordedFile = Text(request, "stationFile");
         if (recordedFile == null && job.Route is "/api/station/create-test" or "/api/station/save-as" or "/api/station/copy")
         {
             var name = job.Route == "/api/station/create-test" ? id : Text(request, "name");
@@ -55,13 +56,13 @@ public static partial class Bridge
         if (recordedFile != null)
         {
             try {
-                var path = RequireLocalTestPath(recordedFile);
+                var path = job.Route == "/api/station/open" ? RequireStationOpenPath(recordedFile) : RequireLocalTestPath(recordedFile);
                 bool exists = File.Exists(path);
                 var hash = exists ? StationFileHash.Compute(path) : null;
-                var expected = Text(result, "sha256");
+                var expected = Text(result, "sha256") ?? (job.Route == "/api/station/open" ? Text(request, "expectedSha256")?.ToUpperInvariant() : null);
                 fileEvidence = new { path, exists, sha256 = hash, matchesRecordedHash = expected == null ? (bool?)null : hash == expected };
             }
-            catch { fileEvidence = new { available = false, reason = "Recorded file is outside the test root or cannot be read" }; }
+            catch { fileEvidence = new { available = false, reason = "Recorded station file is outside its operation scope or cannot be read" }; }
         }
         return new { job = JobRepresentation(job), expectedStationId = stationId, activeStationMatches = sameStation,
             observation = ObserveMutation(), objects, file = fileEvidence, timestampUtc = DateTimeOffset.UtcNow,

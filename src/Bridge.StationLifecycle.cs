@@ -101,34 +101,63 @@ public static partial class Bridge
         RequireInactiveSimulator();
         if (Project.OpenProjects.Count != 0 || Project.ActiveProject != null || Simulator.CurrentTime != 0)
             throw new SceneConflictException("Opening requires no open projects and no simulation time to preserve");
-        var path = RequireLocalTestPath(request.StationFile!);
+        var path = RequireStationOpenPath(request.StationFile!);
         if (!File.Exists(path) || !string.Equals(StationFileHash.Compute(path), request.ExpectedSha256, StringComparison.Ordinal))
-            throw new SceneConflictException("Expected test station file and SHA-256 must match");
+            throw new SceneConflictException("Expected station file and SHA-256 must match");
         if (SynchronizationContext.Current == null) throw new InvalidOperationException("Missing UI context");
         markInvoked();
         // Do not call VirtualController.StartAsync or any program/motor command.
         // Host/controller startup effects still require the caller's agreed scenario.
-        var station = await Station.LoadAsync(path, false);
-        if (Project.OpenProjects.Count != 1 || !Project.OpenProjects.Contains(station))
-            throw new InvalidOperationException("Open project set changed during load");
-        MutationStage("activate-loaded-station", true);
-        Project.ActiveProject = station;
-        MutationStage("open-loaded-station-view", true);
-        OpenTestStationView(station);
-        return new
+        try
         {
-            stationId = station.UniqueId.ToString(), stationFile = station.FileInfo?.FullName,
-            stationDirty = station.IsDirty, opened = true, controllerStartupAcknowledged = true,
-            controllers = ReadControllerStates(station), simulationState = Simulator.State.ToString(),
-            mappings = station.VirtualControllers.Select(controller => new
+            var station = await Station.LoadAsync(path, request.ReadOnly);
+            if (Station.IsLoading || !Project.OpenProjects.Contains(station) ||
+                !string.Equals(station.FileInfo?.FullName, path, StringComparison.OrdinalIgnoreCase) ||
+                (request.ReadOnly && !station.ReadOnly))
+                throw new InvalidOperationException("Loaded station identity or requested read-only mode changed");
+            // A saved robot station may legitimately load library projects. Accept
+            // only actual library references from that station, never arbitrary work.
+            var expectedProjects = new HashSet<Project>(ReferenceEqualityComparer.Instance) { station };
+            foreach (var component in station.GetAllObjects().OfType<GraphicComponent>())
+                if (component.Library is { } library) expectedProjects.Add(library);
+            if (Project.OpenProjects.Any(p => !expectedProjects.Contains(p) || (!ReferenceEquals(p, station) && !p.ReadOnly)))
+                throw new InvalidOperationException("Open project set changed during load");
+            MutationStage("verify-loaded-station-file");
+            if (!string.Equals(StationFileHash.Compute(path), request.ExpectedSha256, StringComparison.Ordinal))
+                throw new InvalidOperationException("Station file changed during load");
+            MutationStage("activate-loaded-station", true);
+            Project.ActiveProject = station;
+            MutationStage("open-loaded-station-view", true);
+            OpenTestStationView(station);
+            return new
             {
-                controllerId = controller.UniqueId.ToString(), mappingState = controller.MappingState.ToString(),
-                systemState = controller.SystemState.ToString(),
-                mechanicalUnits = controller.MechanicalUnits.Select(unit => new
-                { name = unit.Name, robotId = unit.Mechanism?.UniqueId.ToString() }).ToArray()
-            }).ToArray(),
-            note = "Inspect mapping, RAPID and motors before any edit; loading is not proof of stopped/off state"
-        };
+                stationId = station.UniqueId.ToString(), stationFile = station.FileInfo?.FullName,
+                stationDirty = station.IsDirty, opened = true, controllerStartupAcknowledged = true,
+                readOnly = station.ReadOnly, sha256 = request.ExpectedSha256,
+                openedProjectIds = Project.OpenProjects.Select(p => p.UniqueId).ToArray(),
+                controllers = ReadControllerStates(station), simulationState = Simulator.State.ToString(),
+                mappings = station.VirtualControllers.Select(controller => new
+                {
+                    controllerId = controller.UniqueId.ToString(), mappingState = controller.MappingState.ToString(),
+                    systemState = controller.SystemState.ToString(),
+                    mechanicalUnits = controller.MechanicalUnits.Select(unit => new
+                    { name = unit.Name, robotId = unit.Mechanism?.UniqueId.ToString() }).ToArray()
+                }).ToArray(),
+                note = "Inspect mapping, RAPID and motors before any edit; loading is not proof of stopped/off state"
+            };
+        }
+        catch (Exception ex)
+        {
+            StationOpenDiagnostics.TryWrite(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "RobotStudioApiCore", "Diagnostics", "StationOpen"), request.RequestId, ex);
+            throw;
+        }
+    }
+
+    private static string RequireStationOpenPath(string path)
+    {
+        try { return StationOpenFilePolicy.Validate(path); }
+        catch (ArgumentException) { throw new SceneConflictException("Use an absolute local unprotected .rsstn path, without links, devices or streams"); }
     }
 
     private static string RequireLocalTestPath(string path)
