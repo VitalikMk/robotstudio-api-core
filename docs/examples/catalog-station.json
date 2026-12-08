@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "CatalogCell",
+  "units": {"translation": "m", "angles": "rad"},
+  "station": {"mode": "new"},
+  "objects": [
+    {
+      "key": "robot", "kind": "component", "componentId": "abb-irb120-3-58",
+      "pose": {"reference": "world", "translation": [0,0,0], "rotation": [0,0,0]}
+    },
+    {
+      "key": "table", "kind": "component", "componentId": "worktable-solid", "name": "WorkTable",
+      "pose": {"reference": "world", "translation": [0.35,-0.3,0], "rotation": [0,0,0]}
+    },
+    {
+      "key": "product", "kind": "component", "componentId": "product-block", "name": "Product",
+      "pose": {"reference": "anchor", "object": "table", "anchor": "top", "translation": [-0.05,-0.025,0], "rotation": [0,0,0]}
+    }
+  ]
+}

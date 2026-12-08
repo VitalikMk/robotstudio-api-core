@@ -84,7 +84,10 @@ try {
                 else {
                     $name=$b.name;$geometry=$true
                     switch -CaseSensitive ($name){
-                        Block {$local=@{min=@(0,0,0);max=@(.1,.05,.02)};$wb=$local}
+                        Block {
+                            $local=@{min=@(0,0,0);max=@(.1,.05,.02)};$wb=$local
+                            if($b.translation[0] -eq .48){$wb=@{min=@(.48,.2,.23);max=@(.58,.25,.25)}}
+                        }
                         # Cylinder approximation is synthetic; sphere is the
                         # tester's observed 25-mm bounds scaled to this 50-mm radius.
                         Post {$local=@{min=@(-.0995,-.0998,0);max=@(.0995,.0998,.2)};$wb=@{min=@(.9005,-.0998,0);max=@(1.0995,.0998,.2)}}
@@ -220,6 +223,28 @@ try {
     Assert ((& $module {$script:api.posts}) -eq 3) 'Import interruption should leave three accepted steps'
     $resumed=Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root
     Assert ($resumed.verified -and (& $module {$script:api.posts}) -eq 10 -and (& $module {$script:api.lookups}) -eq 3) 'Read-only library blocked continuation or robot import was duplicated'
+
+    $catalog=@{version=1;units=@{translation='m';angles='rad'};components=@(
+        @{id='post';description='Synthetic test post';category='fixture';tags=@('post');origin='Base centre';geometry=@{kind='cylinder';radius=.1;height=.2};
+            anchors=@(@{id='placement';translation=@(-.52,.2,.23);rotation=@(0,0,0)});provenance=@{status='declared';reference='Offline test coordinates'}},
+        @{id='block';description='Test block';category='product';tags=@('block');origin='Lower corner';geometry=@{kind='box';size=@(.1,.05,.02)};
+            anchors=@();provenance=@{status='declared';reference='Offline test dimensions'}}
+    )}
+    $v2=@{version=2;name='CatalogTest';units=$catalog.units;station=@{mode='new'};objects=@(
+        @{key='post';kind='component';componentId='post';name='Post';pose=@{reference='world';translation=@(1,0,0);rotation=@(0,0,0)}},
+        @{key='block';kind='component';componentId='block';name='Block';pose=@{reference='anchor';object='post';anchor='placement';translation=@(0,0,0);rotation=@(0,0,0)}}
+    )}
+    $catalogPath=Write-Spec $catalog 'catalog';$v2Path=Write-Spec $v2 'v2'
+    & $module {Reset-Mock;$script:api.lost=$true}
+    $run=Join-Path $root 'catalog-recovery';New-RsStationBuild $v2Path $run -CatalogPath $catalogPath|Out-Null
+    Reject {Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root} 'Catalog creation interruption not surfaced'
+    Assert ((& $module {$script:api.posts}) -eq 3) 'Wrong catalog interruption point'
+    Remove-Item -LiteralPath $catalogPath
+    Remove-Item -LiteralPath $v2Path
+    $resumed=Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root
+    Assert ($resumed.verified -and $resumed.bindings.Count -eq 2 -and $resumed.catalogSha256 -and (& $module {$script:api.posts}) -eq 5) 'Catalog snapshot recovery duplicated creation or needed external files'
+    $verified=Invoke-RsStationBuild -RunDirectory $run
+    Assert ($verified.readOnly -and $verified.catalogSha256 -ceq $resumed.catalogSha256 -and (& $module {$script:api.posts}) -eq 5) 'Completed catalog build issued writes or lost provenance'
 
     $valid=Get-Content -Raw -LiteralPath $path
     foreach($bad in @(

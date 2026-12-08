@@ -200,6 +200,11 @@ bounds, saves to a separate test file and supports read-only reinspection withou
 job history. It does not start controllers or motion. See the
 [builder contract and example](docs/station-builder.md).
 
+Specification version 2 can select reusable components from a local catalog and
+place objects relative to named local anchors. Catalog snapshots and hashes are
+retained with the build. See the [Russian catalog guide](docs/component-catalog.md)
+and [example specification](docs/examples/catalog-station.json).
+
 ## Contributing
 
 Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline tests and does not validate the add-in or RobotStudio integration.

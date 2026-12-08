@@ -45,8 +45,8 @@ function Assert-RsBuildPose($Pose,$Frames) {
     } else {throw 'Expected world or frame pose reference'}
 }
 
-function Read-RsBuildSpecification([string]$Json) {
-    if([Text.Encoding]::UTF8.GetByteCount($Json) -gt 262144){throw 'Specification exceeds 256 KiB'}
+function ConvertFrom-RsStrictJson([string]$Json) {
+    if([Text.Encoding]::UTF8.GetByteCount($Json) -gt 262144){throw 'JSON exceeds 256 KiB'}
     # ConvertFrom-Json alone silently accepts duplicate properties. Reject them recursively first.
     $document=[Text.Json.JsonDocument]::Parse($Json)
     try {
@@ -61,7 +61,11 @@ function Read-RsBuildSpecification([string]$Json) {
         }
         Assert-UniqueJson $document.RootElement
     } finally {$document.Dispose()}
-    $spec=ConvertFrom-Json -InputObject $Json -AsHashtable -Depth 60
+    return (ConvertFrom-Json -InputObject $Json -AsHashtable -Depth 60)
+}
+
+function Read-RsBuildSpecification([string]$Json) {
+    $spec=ConvertFrom-RsStrictJson $Json
     Assert-RsBuildFields $spec @('version','name','units','station','objects')
     if($spec.version -isnot [long] -or $spec.version -ne 1){throw 'Unsupported specification version'}
     if($spec.name -isnot [string] -or $spec.name -cnotmatch '^[A-Za-z0-9_]{1,48}$'){throw 'Name must be 1-48 ASCII letters/digits/underscores'}
@@ -135,8 +139,16 @@ function Assert-RsBuildPlainPath([string]$Path) {
 
 function New-RsStationBuild {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$SpecificationPath,[Parameter(Mandatory)][string]$RunDirectory)
+    param([Parameter(Mandatory)][string]$SpecificationPath,[Parameter(Mandatory)][string]$RunDirectory,[string]$CatalogPath)
     $json=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $SpecificationPath))
+    $source=ConvertFrom-RsStrictJson $json
+    $catalogJson=$null;$sourceJson=$null
+    if($source.version -eq 2){
+        if(!$CatalogPath){throw 'Specification version 2 requires CatalogPath when preparing the build'}
+        $catalogJson=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $CatalogPath))
+        $sourceJson=$json
+        $json=ConvertTo-RsCatalogSpecification $sourceJson $catalogJson
+    } elseif($CatalogPath){throw 'CatalogPath requires specification version 2'}
     $spec=Read-RsBuildSpecification $json
     $directory=[IO.Path]::GetFullPath($RunDirectory)
     $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))+[IO.Path]::DirectorySeparatorChar
@@ -145,9 +157,14 @@ function New-RsStationBuild {
     if(Test-Path -LiteralPath $directory){throw 'RunDirectory must be new; resume by omitting SpecificationPath'}
     [void][IO.Directory]::CreateDirectory($directory)
     $steps=@(Get-RsBuildSteps $spec | ForEach-Object {[ordered]@{key=$_.key;route=$_.route;requestId=[guid]::NewGuid().ToString('N')}})
-    Write-RsBuildJson (Join-Path $directory 'build.json') ([ordered]@{
+    $manifest=[ordered]@{
         version=1; specification=$json; specificationSha256=(Get-RsBuildHash $json); steps=$steps; createdUtc=[DateTimeOffset]::UtcNow
-    })
+    }
+    if($null -ne $sourceJson){
+        $manifest.version=2;$manifest.sourceSpecification=$sourceJson;$manifest.sourceSha256=Get-RsBuildHash $sourceJson
+        $manifest.componentCatalog=$catalogJson;$manifest.catalogSha256=Get-RsBuildHash $catalogJson
+    }
+    Write-RsBuildJson (Join-Path $directory 'build.json') $manifest
     return [pscustomobject]@{RunDirectory=$directory;StepCount=$steps.Count;Name=$spec.name}
 }
 
@@ -156,7 +173,12 @@ function Read-RsBuild([string]$Directory) {
     $manifestPath=Join-Path $Directory 'build.json'
     $raw=[IO.File]::ReadAllText($manifestPath)
     $manifest=ConvertFrom-Json -InputObject $raw -AsHashtable -Depth 60
-    if($manifest.version -ne 1 -or (Get-RsBuildHash $manifest.specification) -cne $manifest.specificationSha256){throw 'Build specification changed'}
+    if($manifest.version -notin @(1,2) -or (Get-RsBuildHash $manifest.specification) -cne $manifest.specificationSha256){throw 'Build specification changed'}
+    if($manifest.version -eq 2){
+        if((Get-RsBuildHash $manifest.sourceSpecification) -cne $manifest.sourceSha256 -or
+            (Get-RsBuildHash $manifest.componentCatalog) -cne $manifest.catalogSha256 -or
+            (ConvertTo-RsCatalogSpecification $manifest.sourceSpecification $manifest.componentCatalog) -cne $manifest.specification){throw 'Retained component catalog/source/expanded specification disagree'}
+    }
     $spec=Read-RsBuildSpecification $manifest.specification
     $expected=@(Get-RsBuildSteps $spec)
     if($manifest.steps.Count -ne $expected.Count){throw 'Build steps changed'}
@@ -407,6 +429,7 @@ function Test-RsStationBuild {
     $build=Read-RsBuild $RunDirectory
     $result=Get-Content -Raw -LiteralPath (Join-Path $RunDirectory 'result.json')|ConvertFrom-Json -AsHashtable -Depth 60
     if($result.version -ne 1 -or $result.buildSha256 -cne $build.hash -or $result.bindings.Count -ne $build.spec.objects.Count){throw 'Build manifest and result disagree'}
+    if($build.manifest.version -eq 2 -and $result.catalogSha256 -cne $build.manifest.catalogSha256){throw 'Result catalog digest differs from the retained build'}
     $ids=[Collections.Generic.HashSet[guid]]::new()
     foreach($obj in $build.spec.objects){
         $id=[guid]::Empty
@@ -420,7 +443,9 @@ function Test-RsStationBuild {
     if($hash -cne $result.savedSha256){throw 'Saved station bytes changed since build'}
     $status=Assert-RsBuildHost $context $TokenPath -ReadOnly
     if($status.stationDirty){throw 'Station changed during verification'}
-    return [pscustomobject]@{stationId=$result.stationId;stationFile=$result.stationFile;savedSha256=$hash;verified=$true;objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);readOnly=$true;jobLookups=0;reopenedVerified=$false}
+    $verification=[ordered]@{stationId=$result.stationId;stationFile=$result.stationFile;savedSha256=$hash;verified=$true;objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);readOnly=$true;jobLookups=0;reopenedVerified=$false}
+    if($build.manifest.version -eq 2){$verification.catalogSha256=$build.manifest.catalogSha256}
+    return [pscustomobject]$verification
 }
 
 function Invoke-RsStationBuild {
@@ -488,9 +513,11 @@ function Invoke-RsStationBuild {
         $hash=Get-RsBuildSavedHash $context.stationFile
         $final=[ordered]@{version=1;buildSha256=$build.hash;name=$spec.name;stationId=$context.stationId;stationFile=$context.stationFile;bindings=$bindings;
             objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);savedSha256=$hash;saved=$true;verified=$true;controllerCount=0;motionStarted=$false;collisionChecked=$false;reopenedVerified=$false;completedUtc=[DateTimeOffset]::UtcNow}
+        if($build.manifest.version -eq 2){$final.catalogSha256=$build.manifest.catalogSha256}
         Write-RsBuildJson (Join-Path $directory 'result.json') $final
         return [pscustomobject]$final
     } finally {$lock.Dispose();Write-Progress -Activity 'Station build' -Completed}
 }
 
-Export-ModuleMember -Function New-RsStationBuild,Invoke-RsStationBuild,Test-RsStationBuild
+. (Join-Path $PSScriptRoot 'ComponentCatalog.ps1')
+Export-ModuleMember -Function New-RsStationBuild,Invoke-RsStationBuild,Test-RsStationBuild,Get-RsComponentCatalog

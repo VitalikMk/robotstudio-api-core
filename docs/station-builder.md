@@ -1,4 +1,4 @@
-# Static station builder (version 1)
+# Static station builder
 
 The PowerShell builder composes the existing HTTP operations into one reproducible
 static scene build. An agent translates a user's request into the specification;
@@ -6,6 +6,11 @@ the builder validates and executes that specification. It does not interpret pro
 choose missing engineering dimensions, or provide a new HTTP mega-operation.
 API Core owns this client contract; RobotStudio's live model and saved file remain
 authoritative. The add-in does not need rebuilding for this client feature.
+
+Specification version 1 describes explicit objects. Version 2 adds reusable local
+component catalogs and placement relative to named local anchors, expanded into
+the same operations before execution. See the [Russian catalog guide](component-catalog.md)
+and `docs/examples/catalog-station.json`. Existing version-1 plans remain unchanged.
 
 ## One command
 

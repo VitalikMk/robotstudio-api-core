@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "units": {"translation": "m", "angles": "rad"},
+  "components": [
+    {
+      "id": "abb-irb120-3-58",
+      "description": "IRB120 library reference; availability depends on the local ABB installation",
+      "category": "robot", "tags": ["abb", "robot", "irb120"],
+      "origin": "Mechanism origin supplied by the library; robot envelope dimensions are not measured here",
+      "geometry": {"kind": "robot", "model": "ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib"},
+      "anchors": [{"id": "base", "translation": [0,0,0], "rotation": [0,0,0]}],
+      "provenance": {"status": "declared", "reference": "Example model identifier, previously found in the local robot catalog; verify availability before use"}
+    },
+    {
+      "id": "worktable-solid",
+      "description": "Solid box placeholder, 800 x 600 x 750 mm; no legs or structural model",
+      "category": "table", "tags": ["table", "placeholder"],
+      "origin": "Lower corner of the box at floor level; positive local X/Y/Z",
+      "geometry": {"kind": "box", "size": [0.8,0.6,0.75]},
+      "anchors": [
+        {"id": "top", "translation": [0.4,0.3,0.75], "rotation": [0,0,0]},
+        {"id": "approach", "translation": [0.4,0.3,0.95], "rotation": [0,0,0]}
+      ],
+      "provenance": {"status": "declared", "reference": "Synthetic example dimensions, not measurements of physical equipment"}
+    },
+    {
+      "id": "product-block",
+      "description": "Rectangular product, 100 x 50 x 20 mm",
+      "category": "product", "tags": ["product", "block"],
+      "origin": "Lower corner; positive local X/Y/Z",
+      "geometry": {"kind": "box", "size": [0.1,0.05,0.02]},
+      "anchors": [
+        {"id": "top", "translation": [0.05,0.025,0.02], "rotation": [0,0,0]}
+      ],
+      "provenance": {"status": "declared", "reference": "Synthetic example dimensions"}
+    },
+    {
+      "id": "tool-cylinder-placeholder",
+      "description": "Static cylindrical tool-body placeholder; no flange attachment or tooldata",
+      "category": "tool", "tags": ["tool", "placeholder"],
+      "origin": "Cylinder base centre; cylinder extends along positive local Z",
+      "geometry": {"kind": "cylinder", "radius": 0.025, "height": 0.12},
+      "anchors": [
+        {"id": "mount", "translation": [0,0,0], "rotation": [0,0,0]},
+        {"id": "tip", "translation": [0,0,0.12], "rotation": [0,0,0]}
+      ],
+      "provenance": {"status": "declared", "reference": "Synthetic static geometry, not a validated gripper or TCP"}
+    }
+  ]
+}

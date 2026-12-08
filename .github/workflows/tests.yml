@@ -18,3 +18,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project ./tests/RobotStudioApiCore.Tests.csproj --configuration Release
+      - name: PowerShell client and builder tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tests/Test-ProtocolClient.ps1
+          ./tests/Test-StationBuilder.ps1
+          ./tests/Test-ComponentCatalog.ps1
