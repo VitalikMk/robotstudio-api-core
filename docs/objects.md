@@ -27,6 +27,38 @@ bounds are returned as observed. Mesh-only parts can have hasGeometry=false.
 Other object types return `hasGeometry:null,bounds:null`. Reading geometry never
 loads a source CAD file, opens a station, writes a model or updates a job.
 
+## CAD primitive properties
+
+The updated `GET /api/status` advertises `primitiveInspectionVersion:1`.
+`GET /api/objects/{id}` additionally returns `primitive` for Part, null for other
+types. This is independent of the existing `bounds` and `hasGeometry` fields.
+It reads public `Body.PrimitiveType`, `Volume`, `SurfaceArea` and `Transform.Matrix`,
+without generating geometry, calling body repair/check operations or changing
+rendering quality.
+
+For exactly one supported known Body, `primitive` is
+`{available:true,bodyCount:1,bodyId,kind,volume,surfaceArea,pose,units}`.
+`kind` is `box`, `cylinder` or `sphere`. `pose` is the body's pose relative to
+the Part (`reference:part`, metres/Euler ZYX radians). Units explicitly identify
+`volume:m3`, `surfaceArea:m2`, `translation:m`, `angles:rad`. Properties must be
+finite and volume/area positive. No component mapping of SDK `PrimitiveSize` or
+cause of graphical AABB approximation is inferred.
+
+Otherwise `primitive.available:false` has a bounded reason:
+`ExpectedSingleBody`, `UnknownOrUnsupportedPrimitive`, `InvalidPhysicalProperties`
+or `PrimitivePropertiesUnavailable`, with bodyCount when observed. Imported or
+modified CAD can have Unknown primitive type; an old saved station is not assumed
+to preserve the primitive classification without a fresh read. Failures here do
+not suppress the independently read bounds. The single-body restriction bounds
+the work; this is not a mass-property aggregation route for arbitrary assemblies.
+
+These are additive GET fields; strict response decoders need to allow/adopt them.
+The [Body reference](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Body.html)
+documents these properties and Unknown for imported/modified bodies. This reader
+requires deployment of the new add-in; protocol-2 mutation contracts and request
+bodies are unchanged. The [builder](station-builder.md) uses CAD type/volume/area
+to check curved primitives separately from their observed graphical bounds.
+
 Missing object in the active station gives 404; no active station gives 409.
 Malformed IDs/routes give 404; a valid route with a non-GET method gives 405.
 Auth/Host/Origin checks and the bounded serialized UI queue are unchanged.

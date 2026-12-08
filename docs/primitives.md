@@ -45,6 +45,13 @@ SDK failure rolls it back. Use POST station/save to persist the result separatel
 New geometry can be selected as gripper productId if it meets that endpoint's
 product requirements. It is not automatically associated with a gripper or tool.
 
+The updated [object inspection](objects.md) can read the single CAD Body's known
+primitive type, volume, surface area and local Body pose. The builder uses those
+properties to validate curved dimensions, with graphical AABB retained as a
+separate observation. An older DLL lacks this inspection capability; the builder
+rejects curved builds before POST until the new add-in is loaded. A done creation
+job alone does not establish the inspected physical properties or their persistence.
+
 Invalid body/media type/size or missing request ID gives HTTP 400. State and
 name conflicts become failed jobs, without uncertainty if rejected before mutation.
 SDK/geometry failures retain stage and observed state. For 401/403/405/409/503

@@ -22,13 +22,17 @@ try {
     $path=Write-Spec $spec 'valid'
     & $module {
         function script:Reset-Mock {
-            $script:api=@{stationId=$null;file=$null;dirty=$false;objects=@{};jobs=@{};posts=0;lookups=0;failRoute=$null;missing=$false;lost=$false;lostRoute='/api/parts/primitive';catalog=$true;controllers=0;time=0;badGeometry=$false;hash=('A'*64);extraProjects=@()}
+            $script:api=@{stationId=$null;file=$null;dirty=$false;objects=@{};jobs=@{};posts=0;lookups=0;failRoute=$null;missing=$false;lost=$false;lostRoute='/api/parts/primitive';catalog=$true;controllers=0;time=0;badGeometry=$false;hash=('A'*64);extraProjects=@();primitiveVersion=1}
+        }
+        function script:New-MockPrimitive($Kind,$Volume,$Area){
+            return @{available=$true;bodyCount=1;kind=$Kind;volume=$Volume;surfaceArea=$Area;
+                pose=@{reference='part';translation=@(0,0,0);rotation=@(0,0,0)};units=@{translation='m';angles='rad';volume='m3';surfaceArea='m2'}}
         }
         function script:Get-RsBuildSavedHash($Path){return $script:api.hash}
         function script:Get-RsBuildResource($Route,$TokenPath){
             $a=$script:api
             switch -CaseSensitive ($Route){
-                '/api/status' {return @{stationId=$a.stationId;stationFile=$a.file;station='Mock';stationDirty=$a.dirty;mutationProtocolVersion=2;journalAvailable=$true}}
+                '/api/status' {return @{stationId=$a.stationId;stationFile=$a.file;station='Mock';stationDirty=$a.dirty;mutationProtocolVersion=2;journalAvailable=$true;primitiveInspectionVersion=$a.primitiveVersion}}
                 '/api/projects' {
                     # Real Invoke-WebRequest JSON produces PSCustomObject entries.
                     $inventory=@{testStationDirectory='C:\MockLocal\RobotStudioApiCore\TestStations';activeProjectId=$a.stationId;simulationState='Ready';simulationTimeMilliseconds=$a.time;projects=@(if($a.stationId){@{projectId=$a.stationId;projectType='Station';stationId=$a.stationId;projectFile=$a.file;isActive=$true;readOnly=$false;controllerCount=$a.controllers;transientObjectCount=0}})+@($a.extraProjects)}
@@ -98,7 +102,9 @@ try {
                     $bounds=@{local=@{available=$true;min=$local.min;max=$local.max};world=@{available=$true;min=$wb.min;max=$wb.max}}
                 }
                 $a.objects[$id]=@{stationId=$a.stationId;stationFile=$a.file;objectId=$id;parentId=$a.stationId;name=$name;type=$type;
-                    units=@{translation='m';angles='rad';bounds='m'};pose=@{world=$pose};hasGeometry=$geometry;bounds=$bounds}
+                    units=@{translation='m';angles='rad';bounds='m'};pose=@{world=$pose};hasGeometry=$geometry;bounds=$bounds;primitive=$null}
+                if($name -ceq 'Post'){$a.objects[$id].primitive=New-MockPrimitive 'cylinder' 0.006283185307179587 0.1884955592153876}
+                if($name -ceq 'Ball'){$a.objects[$id].primitive=New-MockPrimitive 'sphere' 0.0005235987755982989 0.031415926535897934}
                 if($a.badGeometry -and $name -ceq 'Cad'){$a.objects[$id].bounds.local.max[0]=.2}
                 $a.dirty=$true
                 $result=@{stationId=$a.stationId;objectId=$id;frameId=$id}
@@ -179,12 +185,13 @@ try {
         Reject {Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root} 'Failed/missing job retried'
         Assert ((& $module {$script:api.posts}) -eq $posts) 'POST after ambiguous outcome'
     }
-    foreach($mode in @('catalog','hash','occupied','active-time')){
+    foreach($mode in @('catalog','hash','occupied','active-time','old-api')){
         & $module {Reset-Mock}
         if($mode -eq 'catalog'){& $module {$script:api.catalog=$false}}
         if($mode -eq 'hash'){[IO.File]::WriteAllText($cad,'wrong CAD')}
         if($mode -eq 'occupied'){& $module {$script:api.stationId='existing';$script:api.file='C:\Other.rsstn'}}
         if($mode -eq 'active-time'){& $module {$script:api.time=1}}
+        if($mode -eq 'old-api'){& $module {$script:api.primitiveVersion=0}}
         $run=Join-Path $root $mode;New-RsStationBuild $path $run|Out-Null
         Reject {Invoke-RsStationBuild -RunDirectory $run -CadDirectory $root} 'Preflight should reject before POST'
         Assert ((& $module {$script:api.posts}) -eq 0) 'Preflight changed station'
@@ -265,21 +272,46 @@ try {
         $sphere=@{key='observedSphere';kind='sphere';radius=.025}
         $ideal=@{min=@(-.025,-.025,-.025);max=@(.025,.025,.025)}
         $observed=@{min=@(-.02491461181640625,-.024829515457153322,-.025);max=@(.02491461181640625,.024829515457153322,.025)}
-        Assert-RsBuildLocalBounds $sphere $observed $ideal
+        $primitive=New-MockPrimitive 'sphere' 0.00006544984694978736 0.007853981633974483
+        Assert-RsBuildLocalBounds $sphere $observed $ideal $primitive
+        # A graphical under-approximation is not a radius measurement. Correct
+        # CAD properties allow it; wrong CAD properties below must still fail.
+        Assert-RsBuildLocalBounds $sphere @{min=@(-.02,-.025,-.025);max=@(.02,.025,.025)} $ideal $primitive
         foreach($bad in @(
-            @{min=@(-.02,-.025,-.025);max=@(.02,.025,.025)}, # undersized beyond the radial allowance
             @{min=@(-.0251,-.025,-.025);max=@(.0251,.025,.025)}, # oversized
             @{min=@(.01,-.025,-.025);max=@(-.01,.025,.025)}, # reversed
+            @{min=@(0,-.025,-.025);max=@(0,.025,.025)}, # collapsed radial extent
             @{min=@([double]::NaN,-.025,-.025);max=@(.025,.025,.025)}
         )){
-            $rejected=$false;try{Assert-RsBuildLocalBounds $sphere $bad $ideal}catch{$rejected=$true}
+            $rejected=$false;try{Assert-RsBuildLocalBounds $sphere $bad $ideal $primitive}catch{$rejected=$true}
             if(!$rejected){throw 'Invalid sphere dimensions accepted'}
+        }
+        foreach($mode in @('missing','unavailable','wrong-kind','wrong-volume','wrong-area','wrong-unit','body-offset','multiple-bodies')){
+            $bad=New-MockPrimitive 'sphere' 0.00006544984694978736 0.007853981633974483
+            switch($mode){
+                missing {$bad=$null}
+                unavailable {$bad.available=$false}
+                wrong-kind {$bad.kind='Unknown'}
+                wrong-volume {$bad.volume*=.9}
+                wrong-area {$bad.surfaceArea*=.9}
+                wrong-unit {$bad.units.volume='mm3'}
+                body-offset {$bad.pose.translation[0]=.001}
+                multiple-bodies {$bad.bodyCount=2}
+            }
+            $rejected=$false;try{Assert-RsBuildLocalBounds $sphere $observed $ideal $bad}catch{$rejected=$true}
+            if(!$rejected){throw "Invalid CAD primitive properties accepted: $mode"}
         }
         $cylinder=@{key='cylinder';kind='cylinder';radius=.025;height=.05}
         $ideal=@{min=@(-.025,-.025,0);max=@(.025,.025,.05)}
-        Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.05)} $ideal
-        $rejected=$false;try{Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.0499)} $ideal}catch{$rejected=$true}
-        if(!$rejected){throw 'Cylinder height was given the radial approximation allowance'}
+        $primitive=New-MockPrimitive 'cylinder' 0.00009817477042468105 0.011780972450961725
+        Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.05)} $ideal $primitive
+        $rejected=$false;try{Assert-RsBuildLocalBounds $cylinder @{min=@(-.0249,-.0249,0);max=@(.0249,.0249,.0499)} $ideal $primitive}catch{$rejected=$true}
+        if(!$rejected){throw 'Wrong cylinder height accepted'}
+        # Exact SupportA AABB from the 2026-12-08 report, with synthetic expected
+        # physical properties (the old DLL did not expose actual CAD values).
+        $support=@{key='supportA';kind='cylinder';radius=.035;height=.25}
+        $primitive=New-MockPrimitive 'cylinder' 0.0009621127501618743 0.06267477343911636
+        Assert-RsBuildLocalBounds $support @{min=@(-.035,-.034468273162841796,0);max=@(.035,.034468273162841796,.25)} @{min=@(-.035,-.035,0);max=@(.035,.035,.25)} $primitive
         # A nonplanar independent composition: Rz(90) followed by Ry(90).
         $p=Get-RsBuildTransform @{translation=@(1,2,3);rotation=@(0,0,([Math]::PI/2))}
         $l=Get-RsBuildTransform @{translation=@(1,2,3);rotation=@(0,([Math]::PI/2),0)}
@@ -287,7 +319,7 @@ try {
         Assert-RsBuildClose $t.t @(-1,3,6)
         Assert-RsBuildClose $t.r @(0,-1,0,0,0,1,-1,0,0)
     }
-    'Passed station builder: strict specification, transforms/bounds, static kinds, aliases/save, same-ID recovery, uncertain/missing stop, host/asset guards, read-only reinspection, lock; robot-library inventory and robot-first resume, foreign-project rejection, observed sphere AABB and bounded radial cylinder approximation with strict height.'
+    'Passed station builder: specification, transforms, snapshots/recovery, host/asset/library guards; primitive CAD type/volume/area/body-pose verification, old-DLL rejection before POST, reported sphere/SupportA AABBs and strict cylinder height. CAD values are mocked, not a native SDK acceptance.'
 } finally {
     Remove-Module $module
     $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'

@@ -246,6 +246,12 @@ function Assert-RsBuildHost($Context,[string]$TokenPath,[switch]$Empty,[switch]$
 }
 
 function Assert-RsBuildAssets($Spec,[string]$CadDirectory,[string]$TokenPath) {
+    if(@($Spec.objects|Where-Object {$_.kind -cin @('cylinder','sphere')}).Count){
+        $status=Get-RsBuildResource '/api/status' $TokenPath
+        $version=if($status -is [Collections.IDictionary]){$status['primitiveInspectionVersion']}
+            elseif($status.PSObject.Properties.Name -contains 'primitiveInspectionVersion'){$status.primitiveInspectionVersion}else{$null}
+        if($version -ne 1){throw 'Curved primitives require the updated API DLL with primitiveInspectionVersion=1; no POST was issued'}
+    }
     $robots=@($Spec.objects|Where-Object kind -CEQ 'robot')
     if($robots.Count){
         $catalog=Get-RsBuildResource '/api/library/robots' $TokenPath
@@ -306,22 +312,46 @@ function Assert-RsBuildClose($Actual,$Expected,[double]$Tolerance=0.0000001) {
 }
 
 function Get-RsBuildVerificationPolicy {
-    # Client acceptance bounds, not a claim about ABB tessellation accuracy.
-    return @{absoluteTolerance=0.0000001;curvedRadialInwardRelativeTolerance=0.01;curvedOutwardTolerance=0.0000001}
+    return @{version=2;absoluteTolerance=0.0000001;primitivePhysicalRelativeTolerance=0.000001;
+        curvedBounds='AnalyticEnvelope';curvedOutwardTolerance=0.0000001;primitiveInspectionVersion=1}
 }
 
-function Assert-RsBuildLocalBounds($Object,$Actual,$Expected) {
+function Assert-RsBuildPrimitiveGeometry($Object,$Primitive) {
+    if($null -eq $Primitive -or !$Primitive.available){throw "Primitive CAD properties unavailable: $($Object.key); inspect the updated DLL and saved body, do not retry creation"}
+    if($Primitive.bodyCount -ne 1 -or $Primitive.kind -cne $Object.kind -or $Primitive.units.volume -cne 'm3' -or
+        $Primitive.units.surfaceArea -cne 'm2' -or $Primitive.units.translation -cne 'm' -or $Primitive.units.angles -cne 'rad' -or $Primitive.pose.reference -cne 'part'){
+        throw "Unexpected primitive body/type/units: $($Object.key)"
+    }
+    $pose=Get-RsBuildTransform $Primitive.pose
+    Assert-RsBuildClose $pose.t @(0,0,0);Assert-RsBuildClose $pose.r @(1,0,0,0,1,0,0,0,1)
+    $r=[double]$Object.radius
+    if($Object.kind -ceq 'cylinder'){
+        $volume=[Math]::PI*$r*$r*[double]$Object.height
+        $area=2*[Math]::PI*$r*($r+[double]$Object.height)
+    } else {$volume=(4.0/3)*[Math]::PI*$r*$r*$r;$area=4*[Math]::PI*$r*$r}
     $policy=Get-RsBuildVerificationPolicy
+    foreach($pair in @(@($Primitive.volume,$volume),@($Primitive.surfaceArea,$area))){
+        $a=$pair[0];$e=$pair[1]
+        if($a -isnot [ValueType] -or $a -is [bool] -or ![double]::IsFinite([double]$a) -or $a -le 0 -or ![double]::IsFinite($e) -or $e -le 0 -or
+            [Math]::Abs($a-$e) -gt ($e*$policy.primitivePhysicalRelativeTolerance)){throw "Primitive CAD volume/area differs from specification: $($Object.key)"}
+    }
+}
+
+function Assert-RsBuildLocalBounds($Object,$Actual,$Expected,$Primitive=$null) {
+    $policy=Get-RsBuildVerificationPolicy
+    $curved=$Object.kind -cin @('sphere','cylinder')
+    if($curved){Assert-RsBuildPrimitiveGeometry $Object $Primitive}
     foreach($side in @('min','max')){Assert-RsBuildVector $Actual.$side 1000000000}
     for($i=0;$i -lt 3;$i++){
         if($Actual.min[$i] -gt $Actual.max[$i]){throw 'Invalid actual local bounds ordering'}
-        $inward=$policy.absoluteTolerance
-        if($Object.kind -ceq 'sphere' -or ($Object.kind -ceq 'cylinder' -and $i -lt 2)){$inward+=[double]$Object.radius*$policy.curvedRadialInwardRelativeTolerance}
-        # Analytic envelope must contain the observed bounds (apart from numeric
-        # noise). Missing radial extent has a separate, bounded approximation
-        # allowance; cylinder height, boxes, CAD and all poses stay strict.
-        if($Actual.min[$i] -lt ($Expected.min[$i]-$policy.curvedOutwardTolerance) -or $Actual.min[$i] -gt ($Expected.min[$i]+$inward) -or
-            $Actual.max[$i] -gt ($Expected.max[$i]+$policy.curvedOutwardTolerance) -or $Actual.max[$i] -lt ($Expected.max[$i]-$inward)){
+        $radial=$Object.kind -ceq 'sphere' -or ($Object.kind -ceq 'cylinder' -and $i -lt 2)
+        # The CAD body establishes dimensions. A radial graphical AABB must be
+        # noncollapsed, straddle the axis and stay inside the analytic envelope;
+        # its inward approximation is not used as a radius measurement.
+        $invalid=$Actual.min[$i] -lt ($Expected.min[$i]-$policy.curvedOutwardTolerance) -or $Actual.max[$i] -gt ($Expected.max[$i]+$policy.curvedOutwardTolerance)
+        if($radial){$invalid=$invalid -or $Actual.min[$i] -ge 0 -or $Actual.max[$i] -le 0}
+        else {$invalid=$invalid -or $Actual.min[$i] -gt ($Expected.min[$i]+$policy.absoluteTolerance) -or $Actual.max[$i] -lt ($Expected.max[$i]-$policy.absoluteTolerance)}
+        if($invalid){
             throw "Actual local bounds differ from specification: $($Object.key), axis $i"
         }
     }
@@ -358,7 +388,9 @@ function Read-RsBuildObjects($Spec,$Context,$Bindings,[string]$TokenPath,[switch
         if($type -ceq 'Part'){
             if(!$actual.hasGeometry -or !$actual.bounds.local.available -or !$actual.bounds.world.available){throw "Geometry/bounds unavailable: $($obj.key)"}
             $bounds=$expected[$obj.key].bounds
-            Assert-RsBuildLocalBounds $obj $actual.bounds.local $bounds
+            $primitive=if($actual -is [Collections.IDictionary]){$actual['primitive']}
+                elseif($actual.PSObject.Properties.Name -contains 'primitive'){$actual.primitive}else{$null}
+            Assert-RsBuildLocalBounds $obj $actual.bounds.local $bounds $primitive
             $outer=Get-RsBuildWorldBounds $bounds $expected[$obj.key].transform
             foreach($side in @('min','max')){Assert-RsBuildVector $actual.bounds.world.$side 1000000000}
             for($i=0;$i -lt 3;$i++){

@@ -25,6 +25,7 @@ public static partial class Bridge
                 local = CoordinateSnapshot(transform.Matrix, obj is RsTarget ? "workobject" : "parent"), world = CoordinateSnapshot(transform.GlobalMatrix, "world") },
             hasGeometry = (obj as Part)?.HasGeometry,
             bounds = obj is Part part ? new { local = ReadPartBounds(part, false), world = ReadPartBounds(part, true) } : null,
+            primitive = obj is Part primitivePart ? ReadPrimitiveGeometry(primitivePart) : null,
             timestampUtc = DateTimeOffset.UtcNow };
     }
 
@@ -80,5 +81,33 @@ public static partial class Bridge
             return new { available = true, min, max, units = "m", coordinateSystem = world ? "world" : "part" };
         }
         catch { return new { available = false, reason = "BoundsUnavailable" }; }
+    }
+
+    private static object ReadPrimitiveGeometry(Part part)
+    {
+        try
+        {
+            if (part.Bodies.Count != 1)
+                return new { available = false, reason = "ExpectedSingleBody", bodyCount = part.Bodies.Count };
+            var body = part.Bodies[0];
+            var kind = body.PrimitiveType switch {
+                BodyPrimitiveType.Box => "box", BodyPrimitiveType.Cylinder => "cylinder",
+                BodyPrimitiveType.Sphere => "sphere", _ => null
+            };
+            if (kind == null) return new { available = false, reason = "UnknownOrUnsupportedPrimitive", bodyCount = 1 };
+            // Public CAD-body properties, independent of the Part's graphical AABB.
+            // PrimitiveSize is intentionally not interpreted: its component mapping
+            // across primitive kinds is not specified in the published reference.
+            double volume = body.Volume, area = body.SurfaceArea;
+            var matrix = body.Transform.Matrix;
+            double[] values = [volume, area, matrix.t.x, matrix.t.y, matrix.t.z,
+                matrix.EulerZYX.x, matrix.EulerZYX.y, matrix.EulerZYX.z];
+            if (volume <= 0 || area <= 0 || values.Any(x => !double.IsFinite(x)))
+                return new { available = false, reason = "InvalidPhysicalProperties", bodyCount = 1 };
+            return new { available = true, bodyCount = 1, bodyId = body.UniqueId, kind, volume, surfaceArea = area,
+                pose = CoordinateSnapshot(matrix, "part"),
+                units = new { translation = "m", angles = "rad", volume = "m3", surfaceArea = "m2" } };
+        }
+        catch { return new { available = false, reason = "PrimitivePropertiesUnavailable" }; }
     }
 }

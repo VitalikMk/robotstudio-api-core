@@ -163,7 +163,7 @@ public static partial class Bridge
             else if (item.Route == "/api/status")
                 item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
-                    assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2,
+                    assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, primitiveInspectionVersion = 1,
                     journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });
             else if (item.Route == "/api/simulation")
                 item.Result.TrySetResult(new { stationId = station?.UniqueId.ToString(), state = Simulator.State.ToString(),

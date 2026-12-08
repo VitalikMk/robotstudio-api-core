@@ -5,7 +5,9 @@ static scene build. An agent translates a user's request into the specification;
 the builder validates and executes that specification. It does not interpret prose,
 choose missing engineering dimensions, or provide a new HTTP mega-operation.
 API Core owns this client contract; RobotStudio's live model and saved file remain
-authoritative. The add-in does not need rebuilding for this client feature.
+authoritative. The orchestration remains client-side. Curved-primitive validation
+requires the updated add-in exposing `primitiveInspectionVersion:1`; box/CAD-only
+builds and catalog expansion can use the earlier protocol-2 add-in.
 
 Specification version 1 describes explicit objects. Version 2 adds reusable local
 component catalogs and placement relative to named local anchors, expanded into
@@ -171,15 +173,40 @@ sphere of radius 0.025 m reports radial AABB extents of 0.02491461181640625 m an
 tolerance rejects a valid created object. The SDK's internal approximation cause
 and a universal precision guarantee have not been established by that observation.
 
-For `sphere` on all local axes and `cylinder` on local X/Y only, the builder uses a
-separate **client acceptance policy**: each AABB face may lie inward from the ideal
-radial envelope by at most **1% of the requested radius + 1e-7 m**. Outward deviation
-is limited to 1e-7 m. Cylinder Z base/height, box/CAD dimensions, and every position
-and rotation retain 1e-7 absolute tolerance. Bounds must remain finite and ordered.
-This detects missing/grossly incorrect geometry; AABB within this allowance does
-not prove an exact solid radius or ABB kernel accuracy. In particular this is not
-a measured cylinder SDK precision guarantee: cylinder live acceptance remains
-separate. Explicit `expectedWorldBounds` is still compared at 1e-7 m.
+The 2026-12-08 independent test also found inward deviation of 1.51922% radius
+for a correctly admitted cylinder of radius 0.035 m; radius 0.03 m differed by
+0.27962%. The previous 1% policy rejected the former. It is superseded, rather
+than repeatedly increasing a percentage based on individual observations.
+
+Policy version 2 requires `GET /api/objects/{id}.primitive` for `sphere` and
+`cylinder`: one known CAD primitive, the requested kind, identity Body pose in the
+Part frame, and finite positive SDK `Body.Volume`/`Body.SurfaceArea` in m3/m2.
+They are compared to analytic formulas with **1e-6 relative tolerance**, without
+an absolute floor that could accept wrong tiny primitives. Cylinder volume is
+pi*r²*h and area is 2*pi*r*(r+h); sphere volume is 4*pi*r³/3 and area is 4*pi*r².
+Together with type/body pose and the cylinder's strict axial bounds, these are
+the dimension checks. `PrimitiveSize` component semantics are not guessed.
+
+The graphical radial AABB must be finite, ordered, noncollapsed, straddle zero,
+and stay inside the analytic envelope (1e-7 m outward numeric tolerance). Its
+inward deviation is no longer treated as a measured radius. Cylinder Z base/height,
+box/CAD dimensions, and every Part position/rotation retain 1e-7 absolute tolerance.
+Explicit `expectedWorldBounds` is still compared at 1e-7 m.
+
+This depends on actual CAD properties, not just an earlier successful request or
+an attribute containing requested dimensions. Missing/unknown/modified/multiple
+bodies, invalid properties, wrong units/kind, or a nonidentity Body pose cause
+verification to fail. The new reader and preservation of primitive metadata on
+host reopen require live acceptance; compilation and mocks do not establish it.
+ABB documents the public properties and `Unknown` after import/modification in
+the [Body reference](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Body.html).
+
+Before a new or resumed build containing curved primitives, the assets preflight
+checks `GET /api/status.primitiveInspectionVersion == 1`. An older loaded DLL
+fails this check **before any POST**. Deploy the new add-in safely before testing
+such plans. This is separate from the catalog feature, which remains client-only.
+An unavailable primitive after reopening also stops read-only verification; no
+automatic fallback to the old percentage or shape recreation is provided.
 
 Box World bounds match transformed corners. Other World bounds must be finite/
 ordered and lie within the transformed expected local envelope; this does not
@@ -190,8 +217,8 @@ The complete inventory also rejects unexpected root graphic objects and frames.
 
 Final save must finish clean. `result.json` includes name-to-ID `bindings`, actual
 object snapshots, station path, saved SHA-256, saved/verified flags, the applied
-`verificationPolicy` (absolute tolerance, curved radial inward relative tolerance,
-and outward tolerance), and explicit
+`verificationPolicy` (version 2, absolute/physical relative tolerances, analytic
+envelope and required primitive inspection version), and explicit
 `collisionChecked:false`, `motionStarted:false`, `reopenedVerified:false`.
 SHA reading uses shared read/write/delete access compatible with the host's file
 handle. A sequence of reads and a hash is not an atomic snapshot against external
@@ -217,7 +244,10 @@ build and a host reopen are separate acceptance checks.
 Regression coverage includes the real read-only/dirty library inventory shape,
 robot-first continuation with retained IDs, rejection of foreign/writable/active/
 duplicate projects (including a different station copy with the same station ID),
-the observed sphere bounds above, a synthetic approximate-cylinder case and
-negative checks for missing radial extent, oversize, invalid bounds and wrong height.
-The fixes change client validation only. Existing plans/intents keep their exact
-IDs and JSON; neither they nor the add-in DLL need migration or replacement.
+the observed sphere/SupportA bounds with synthetic CAD properties and negative
+checks for wrong volume/area/kind/units/body pose/count, missing properties,
+oversize/collapsed/invalid bounds, wrong height and old-DLL rejection before POST.
+Actual CAD properties are not present in the old reports, so their live values
+and persistence still need testing. Existing plans/intents keep their exact IDs
+and JSON; their files and historical results are not rewritten. Verification
+returns the current policy even for a result originally recorded under the old one.
