@@ -72,6 +72,9 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `GET /api/targets`, `POST /api/targets`: list and create station targets for virtual controller motion tasks.
 - `GET/POST /api/workobjects`, `GET/POST /api/frames`: [fixed workobjects and modelling frames](docs/coordinates.md), with explicit pose reference systems. Target creation optionally accepts `coordinateSystem: "workobject"`; its default remains world coordinates.
 - `GET /api/projects`, `POST /api/station/copy`, `/api/station/save-as`, `/api/station/open`: experimental [test station lifecycle](docs/station-lifecycle.md), with asynchronous jobs and explicit controller-startup acknowledgement for opening. Copies retain controller-system references. Inventory identifies project dirty state and unverified data; it does not close projects.
+- `GET/POST /api/attachments`, `POST /api/attachments/detach`: experimental persistent
+  [static Part attachments](docs/objects.md#static-part-attachments-native-acceptance-pending),
+  with explicit opt-in assembly placement. Native acceptance is pending.
 
 **Mutation protocol 2:** every accepted POST returns 202 and a persistent job ID.
 Supply `X-RobotStudio-Request-Id` for scene edits, station save and create-test;

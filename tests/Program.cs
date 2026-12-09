@@ -1,5 +1,11 @@
 using RobotStudioApiCore;
 
+if (args is ["--object-operations"])
+{
+    ObjectOperationTests.Run();
+    return;
+}
+
 DurableJobTests.Run();
 CadImportTests.Run();
 ObjectOperationTests.Run();

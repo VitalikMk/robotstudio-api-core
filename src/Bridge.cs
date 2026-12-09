@@ -196,6 +196,11 @@ public static partial class Bridge
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(ReadGrippers(station));
             }
+            else if (item.Route == "/api/attachments")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(ReadAttachments(station));
+            }
             else if (item.Route == "/api/tools")
             {
                 if (station == null) throw new NoActiveStationException();

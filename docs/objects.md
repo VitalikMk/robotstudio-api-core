@@ -108,9 +108,9 @@ World pose is resolved once, assigned in one Undo step, and read back. The done
 result contains stationId, objectId, parentId, actual World pose,
 `referenceEvaluatedOnce:true,bindingCreated:false,saved:false`. Parent IDs do not
 change. Later moving the reference frame leaves the Part where it was placed.
-Persistent reparenting, following a frame, attachment, geometry scaling and
-arbitrary hierarchy edits are separate features. No active tool/workobject or
-controller data is changed. Save separately.
+Following a modelling frame, structural reparenting, geometry scaling and arbitrary
+hierarchy edits are separate features. Static Part attachments are described below.
+No active tool/workobject or controller data is changed. Save separately.
 
 Post-invocation failures attempt Undo rollback and remain conservatively uncertain;
 inspect the retained job and GET object before deciding another operation. The UI
@@ -132,3 +132,93 @@ frame moved did not reevaluate it. Frame inspection returned null Part-only fiel
 Explicit save completed with a clean station; the original station hash was unchanged.
 Imported-Part Undo, nested parent transforms and appearance after reopening were
 not checked in this pass. Cold SDK open is a separate known lifecycle limitation.
+
+## Static Part attachments (native acceptance pending)
+
+`GET /api/attachments` returns `{stationId,stationFile,units,attachments,timestampUtc}`.
+Each entry contains `attachmentId`, nullable `parentId`/`childId`, `apiManaged`, and
+the SDK `offset` pose (`reference:attachmentParent`, metres/Euler ZYX radians).
+This inventory includes foreign attachments; apiManaged identifies the persisted
+Core static-attachment schema marker, not general ownership of either Part.
+At most 1024 entries are returned; larger inventories fail with 409, without truncation.
+No active station gives 409. GET never traverses Body CAD properties.
+
+`POST /api/attachments` creates one persistent attachment using public `Part.Attach`:
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","parentId":"<Part GUID>","childId":"<different Part GUID>","mode":"keepWorld"}
+```
+
+Mode is required. `keepWorld` preserves the child's current World pose; an offset
+field is forbidden. `mount` places it at parent World pose times the supplied offset:
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","parentId":"<Part GUID>","childId":"<different Part GUID>","mode":"mount","offset":{"translation":[0.1,0,0.2],"rotation":[0,0,1.5707963267948966]}}
+```
+
+The child's attached subtree follows the same rigid transform. Neither operation
+changes robot axes. Structural `GET /api/objects/{id}.parentId` remains distinct
+from an attachment's parentId; use the attachment inventory to inspect the binding.
+
+`POST /api/attachments/detach` removes exactly one API-managed static attachment:
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","attachmentId":"<attachment GUID>"}
+```
+
+Detach preserves the child's **current** World pose and its subtree. The SDK can
+restore a mounted child's original pose, so the handler explicitly restores the
+captured World pose within the same Undo step. It does not delete geometry.
+
+All fields shown are required. expectedStationFile may be null only for an unsaved
+station; it must exactly match the actual path (case-insensitive). GUIDs accept the
+same forms as placement. Offset vectors contain three finite numbers, absolute
+value <=10000, in metres/radians. Unknown/duplicate fields, null required values,
+unknown modes, self-attachment and incompatible offset fields return 400.
+POST bodies are application/json, 1–4096 bytes, with a retained request ID under
+[protocol 2](jobs.md). Exact replay returns the historical job without evaluating
+current poses again; a changed route or body with that ID returns 409.
+
+Mutations require the matching active, writable, nonloading, unprotected station,
+inactive simulator at time zero, zero controllers and no transient graphic objects.
+Endpoints must be exact independent root CAD Parts with geometry, without a library
+link. Every existing attachment must be an API-managed static link between such
+Parts. The entire graph must be a forest of at most 64 edges: one parent per child,
+no self-links or cycles. Foreign bindings, flange links, mechanisms, Smart Components,
+frames and structural reparenting are outside this first scope. A child already
+attached elsewhere is rejected; no implicit detach/reparent is performed.
+State/identity/graph conflicts complete an admitted job as failed without uncertainty
+before mutation. Later SDK/verification failures attempt Undo rollback and remain
+conservatively uncertain; preserve the ID and inspect actual state before proceeding.
+
+A done result contains stationId/stationFile, attachmentId, parentId, childId,
+operation (`attach`/`detach`), mode, childPose (World), attachment (null after detach),
+affectedObjectIds (child plus descendants, GUID B form sorted by GUID) and saved:false.
+The handler checks identities, existing links/offsets and affected/unaffected linked
+Part poses at 1e-7 absolute matrix-element tolerance. Save separately. Returned
+IDs and model snapshots do not establish native reopen acceptance.
+
+### Explicitly moving an attached assembly
+
+`POST /api/objects/place` accepts optional boolean `moveAttachedChildren`, default
+false. Omitted/false keeps the previous attachment-free requirement. With true,
+only an eligible root CAD Part without an incoming attachment may be placed, under
+the same static station/graph guards above. The SDK moves its descendants; the
+handler verifies the full subtree's expected World transforms, unchanged links
+and offsets, and unchanged poses of unrelated linked Parts. Direct placement of
+an attached child is rejected. Frames cannot use this opt-in.
+
+The placement result adds `attachedChildrenMoved` (the explicit opt-in) and
+`affectedObjectIds` (the placed object plus its descendants). `bindingCreated:false`
+continues to mean placement creates no new attachment. All older request JSON and
+IDs retain their exact fingerprints; the new field is never inserted into old intents.
+
+This source change passed a Release build and the focused offline
+`dotnet run --project ./tests/RobotStudioApiCore.Tests.csproj -- --object-operations`
+group. Native attach/mount/follow/detach, GET clean-state behavior and save/reopen
+persistence still require independent acceptance. The station specification/builder
+does not yet orchestrate these links; use retained individual API intents for now.
+Primitive inspection remains disabled, and cold-opening acceptance is separate.
+
+SDK references: [Part.Attach/Detach](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Part.html),
+[persistent Attachment and Offset](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Attachment.html).

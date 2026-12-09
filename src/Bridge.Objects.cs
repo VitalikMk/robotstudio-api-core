@@ -42,8 +42,8 @@ public static partial class Bridge
     {
         RequireStationFile(station, request.StationId, request.ExpectedStationFile);
         RequireEditableStation(station, request.StationId);
-        if (station.ReadOnly || station.VirtualControllers.Count != 0 || station.Attachments.Count != 0)
-            throw new SceneConflictException("Placement requires a writable controller-free station without attachments");
+        if (station.ReadOnly || station.VirtualControllers.Count != 0 || (station.Attachments.Count != 0 && !request.MoveAttachedChildren))
+            throw new SceneConflictException("Placement requires a writable controller-free station; moving static attached children requires explicit opt-in");
         var obj = station.GetAllObjects().SingleOrDefault(x => Guid.TryParse(x.UniqueId, out var id) && id == request.ObjectId)
             ?? throw new SceneConflictException("Placement object not found");
         // Explicit object ID replaces the old session-only box registry for this guarded operation.
@@ -53,9 +53,24 @@ public static partial class Bridge
         bool frameAllowed = obj is Frame frame && station.Frames.Contains(frame);
         if (!partAllowed && !frameAllowed)
             throw new SceneConflictException("Select an independent root CAD Part or root modelling Frame");
+        StaticLink[] links = [];
+        Dictionary<Guid, (Part Part, Matrix4 World)> poses = new();
+        var moved = new HashSet<Guid> { request.ObjectId };
+        if (request.MoveAttachedChildren)
+        {
+            if (!partAllowed) throw new SceneConflictException("Only a root CAD Part can move attached children");
+            RequireStaticAttachmentStation(station, request.StationId, request.ExpectedStationFile);
+            links = ReadStaticLinks(station);
+            if (links.Any(x => Guid.Parse(x.Child.UniqueId) == request.ObjectId))
+                throw new SceneConflictException("Move the root attachment parent; directly moving an attached child is unsupported");
+            moved = StaticDescendants(request.ObjectId, links.Select(LinkEdge));
+            poses = CaptureStaticPoses(links, (Part)obj);
+        }
         if (request.Pose.FrameId == request.ObjectId) throw new SceneConflictException("Reference frame must differ from the moved object");
         var world = ResolveWorldPose(station, request.Pose);
         var transform = ObjectTransform(obj)!;
+        var previousWorld = transform.GlobalMatrix;
+        RequireRigid(world);
         MutationStage("begin-placement-undo", true);
         Project.UndoContext.BeginUndoStep("RobotStudio API Core: place object");
         try
@@ -63,9 +78,16 @@ public static partial class Bridge
             MutationStage("set-object-world-pose", true);
             transform.GlobalMatrix = world;
             MutationStage("verify-object-placement");
+            VerifyMatrix(transform.GlobalMatrix, world);
+            if (request.MoveAttachedChildren)
+            {
+                VerifyStaticLinks(links, ReadStaticLinks(station), links.Length);
+                VerifyStaticPoses(poses, moved, world * previousWorld.InverseRigid());
+            }
             return new { stationId = station.UniqueId, objectId = obj.UniqueId, parentId = obj.Parent?.UniqueId,
                 pose = CoordinateSnapshot(transform.GlobalMatrix, "world"), referenceEvaluatedOnce = true,
-                bindingCreated = false, saved = false };
+                bindingCreated = false, attachedChildrenMoved = request.MoveAttachedChildren,
+                affectedObjectIds = moved.OrderBy(x => x).Select(x => x.ToString("B")).ToArray(), saved = false };
         }
         catch { Project.UndoContext.CancelUndoStep(CancelUndoStepType.Rollback); throw; }
         finally { Project.UndoContext.EndUndoStep(); }
