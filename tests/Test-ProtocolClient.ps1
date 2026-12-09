@@ -4,7 +4,7 @@ $module=Import-Module (Join-Path $PSScriptRoot '..\scripts\RobotStudioApi.psm1')
 $root=Join-Path ([IO.Path]::GetTempPath()) ('rs-client-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 try {
-    $json="{`n  `"stationId`":`"test`", `"name`":`"Деталь`"`n}"
+    $json="{`n  `"stationId`":`"test`", `"name`":`"Part ✓`"`n}"
     $id='00112233445566778899aabbccddeeff'
     $path=New-RsApiIntent -Directory $root -Route '/api/objects/place' -Json $json -RequestId $id
     $intent=Get-Content -Raw -LiteralPath $path|ConvertFrom-Json

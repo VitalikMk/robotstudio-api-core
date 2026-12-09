@@ -1,41 +1,41 @@
-# Каталог компонентов и сборка по именованным точкам
+# Component catalog and anchor-based placement
 
-Каталог — локальный JSON с повторно используемыми определениями оборудования.
-В нём хранятся параметры геометрии, описание её начала координат, локальные
-именованные точки (`anchors`), происхождение размеров и зависимости. Сборщик
-использует каталог для спецификаций `version: 2`; прежние спецификации и планы
-версии 1 продолжают работать.
+The catalog is a local JSON file with reusable equipment definitions. It stores
+geometry parameters, a description of the geometry origin, named local poses
+(`anchors`), dimension provenance, and dependencies. The builder uses the catalog
+for `version: 2` specifications; existing version 1 specifications and plans
+continue to work.
 
-Сначала агент или пользователь выбирает компонент из каталога, затем задаёт его
-экземпляру имя и положение. Категории и теги помогают найти подходящие варианты;
-автоматического выбора по фразе «стол перед роботом» или подбора неизвестных
-размеров внутри скрипта нет.
+An agent or user first selects a component from the catalog, then assigns its
+instance a name and pose. Categories and tags help find suitable entries. The
+script does not automatically select equipment from a phrase such as "a table in
+front of the robot" or supply unspecified dimensions.
 
-## Просмотреть компоненты
+## Browse components
 
-В PowerShell 7 из корня репозитория:
+In PowerShell 7, from the repository root:
 
 ```powershell
 Import-Module ./scripts/StationBuilder.psm1 -Force
 $catalog = Get-RsComponentCatalog -Path ./docs/examples/components.json
 $catalog.components
 
-# Только подходящие столы; либо один компонент по точному ID.
+# Filter tables, or select one component by its exact ID.
 Get-RsComponentCatalog -Path ./docs/examples/components.json -Category table -Tag placeholder
 Get-RsComponentCatalog -Path ./docs/examples/components.json -Id product-block
 ```
 
-Эти команды не обращаются к RobotStudio и не создают станцию. Ответ содержит
-SHA-256 каталога, метры/радианы и отобранные записи с `geometry`, `anchors`,
-`provenance` и вычисленными `dependencies.robotModels`/`dependencies.cadSources`.
-Без фильтров возвращаются все записи, максимум 128; порядок соответствует файлу.
-Фильтры и ID чувствительны к регистру. Неизвестный `Id` вызывает ошибку;
-обычный фильтр может вернуть пустой список.
+These commands do not call RobotStudio or create a station. The response includes
+the catalog SHA-256, metre/radian units, and selected entries with `geometry`,
+`anchors`, `provenance`, and computed `dependencies.robotModels`/`dependencies.cadSources`.
+Without filters, all entries are returned, up to 128, in file order. Filters and
+IDs are case-sensitive. An unknown `Id` raises an error; other filters may return
+an empty list.
 
-## Подготовить и выполнить сборку
+## Prepare and execute a build
 
-Готовый пример использует библиотечный IRB120, прямоугольный макет стола и блок
-на его верхней поверхности:
+The supplied example uses a library IRB120, a rectangular table placeholder, and
+a block on its top surface:
 
 ```powershell
 ./scripts/Build-Station.ps1 `
@@ -45,93 +45,97 @@ SHA-256 каталога, метры/радианы и отобранные за
   -PrepareOnly
 ```
 
-`RunDirectory` должен быть новым и находиться вне репозитория. Подготовка проверяет
-формат, ссылки и координаты без HTTP. В `build.json` версии 2 сохраняются точный
-исходный JSON, полный снимок каталога, их SHA-256, развёрнутая спецификация версии 1
-и фиксированные ID шагов. Этот файл позволяет проверить, какие размеры и данные
-использовались. Каталог после подготовки не перечитывается с диска.
+`RunDirectory` must be new and outside the repository. Preparation validates the
+format, references, and coordinates without HTTP. Version 2 `build.json` retains
+the exact source JSON, a full catalog snapshot, their SHA-256 hashes, the expanded
+version 1 specification, and fixed step IDs. This records the dimensions and data
+used for the build. The catalog is not read from disk again after preparation.
 
-Для выполнения подготовленного плана достаточно его директории:
+Only the plan directory is needed to execute a prepared plan:
 
 ```powershell
 ./scripts/Build-Station.ps1 `
   -RunDirectory D:/tuke_work/RoboStud/test_core_api/catalog-build-unique
 ```
 
-Можно убрать `-PrepareOnly` в первой команде, чтобы подготовить и выполнить сборку
-одним запуском. Перед `mode:new` нужны отсутствие открытых проектов, работающий
-API protocol 2 и подходящая установленная модель робота. Для отдельной уже пустой
-API test-станции предусмотрен `existing-empty` с её точными ID и путём. Сборщик
-не закрывает существующую работу. Полные требования и восстановление описаны в
-[контракте сборщика](station-builder.md).
+Omit `-PrepareOnly` from the first command to prepare and execute in one invocation.
+Before `mode:new`, there must be no open projects, a running protocol 2 API, and
+the selected robot model installed. An isolated empty API test station can use
+`existing-empty` with its exact ID and path. The builder does not close existing
+work. Full requirements and recovery behavior are in the
+[builder contract](station-builder.md).
 
-В явном `-TokenPath` и `-CadDirectory` можно указать настоящие каталоги хоста,
-если sandbox перенаправляет LOCALAPPDATA. Каталог компонентов не меняет серверные
-пути импорта. Доступность выбранных моделей и SHA/файлы выбранных SAT проверяются
-перед первым POST. Неиспользуемые записи каталога не требуют установки их ресурсов.
+Use explicit `-TokenPath` and `-CadDirectory` values for the actual host locations
+if the sandbox redirects LOCALAPPDATA. The component catalog does not change
+server-side import paths. Selected models and SAT files/hashes are checked before
+the first POST. Resources for unused catalog entries do not need to be installed.
 
-Продолжение после прерывания использует прежний `RunDirectory`, без
-`SpecificationPath`/`CatalogPath`. Завершённые попытки читаются по старым ID;
-неопределённый исход останавливает сборку. Внешние файлы спецификации и каталога
-могут отсутствовать: для продолжения нужны сохранённый план, журнал и ресурсы,
-которые ещё требуются выбранной сборке. Редактирование снимка каталога без
-соответствия развёрнутому плану приводит к отказу до записи в API. SHA выявляет
-случайные изменения, но не является подписью против владельца локальных файлов.
+To resume after an interruption, reuse the same `RunDirectory` without
+`SpecificationPath`/`CatalogPath`. Completed attempts are read by their original
+IDs; an uncertain outcome stops the build. External specification and catalog
+files may be absent: resuming requires the retained plan, journal, and resources
+still needed by the selected build. Editing the catalog snapshot inconsistently
+with the expanded plan causes rejection before any API write. SHA detects
+accidental changes; it is not a signature protecting against the local file owner.
 
-## Формат каталога
+## Catalog format
 
-Строгий JSON размером до 256 KiB. Обязательные поля: `version:1`,
-`units:{translation:"m",angles:"rad"}`, `components` (1–128 записей).
-Неизвестные/повторные поля, в том числе с разным регистром, отклоняются.
+Strict JSON, up to 256 KiB. Required fields: `version:1`,
+`units:{translation:"m",angles:"rad"}`, and `components` (1–128 entries).
+Unknown or duplicate fields, including case variants, are rejected.
 
-Каждая запись содержит:
+Each entry contains:
 
-- `id`: 1–64 символа, строчная ASCII-буква в начале, затем буквы, цифры, `.`, `_`
-  или `-`. ID уникален в каталоге.
-- `description`, `origin`: непустой текст до 1024 символов. `origin` описывает
-  фактическое начало геометрии: каталог не перемещает и не центрирует CAD.
-- `category`: `robot`, `table`, `fixture`, `tool`, `product` или `other`.
-- `tags`: до 16 уникальных строк, 1–48 символов `[a-z][a-z0-9_-]*`.
-- `geometry`: `kind` и поля существующего типа `box`, `cylinder`, `sphere`, `cad`
-  или `robot`. Размеры примитивов соответствуют [контракту](primitives.md);
-  для CAD нужны `sourceFile`, `sha256`, `scaleFactor`, `expectedLocalBounds`
-  [по SAT-контракту](cad-import.md). Для робота нужен точный `model` из API.
-  Поля экземпляра `key`, `name`, `pose`, `expectedWorldBounds` здесь запрещены.
-- `anchors`: до 32 локальных поз `{id,translation:[x,y,z],rotation:[x,y,z]}`.
-  ID точки — 1–48 символов `[a-z][a-z0-9_-]*`, уникальный в записи. Значения
-  конечные, абсолютное значение <=10000; координаты в метрах, Euler ZYX в радианах.
-  Для CAD они задаются уже после SDK-конверсии и `scaleFactor`, как и ожидаемые
-  local bounds; сборщик не масштабирует anchors повторно.
-- `provenance:{status,reference}`: `status` равен `declared` или `measured`,
-  `reference` — непустой текст до 1024 символов с источником размеров/измерений.
+- `id`: 1–64 characters, starting with a lowercase ASCII letter, followed by
+  letters, digits, `.`, `_`, or `-`. IDs must be unique within the catalog.
+- `description`, `origin`: nonempty text, up to 1024 characters each. `origin`
+  describes the actual geometry origin; the catalog does not move or center CAD.
+- `category`: `robot`, `table`, `fixture`, `tool`, `product`, or `other`.
+- `tags`: up to 16 unique strings, 1–48 characters matching `[a-z][a-z0-9_-]*`.
+- `geometry`: `kind` and the fields for an existing `box`, `cylinder`, `sphere`,
+  `cad`, or `robot` type. Primitive dimensions follow the [contract](primitives.md).
+  CAD requires `sourceFile`, `sha256`, `scaleFactor`, and `expectedLocalBounds`
+  under the [SAT contract](cad-import.md). Robots require an exact `model` from
+  the API. Instance fields `key`, `name`, `pose`, and `expectedWorldBounds` are
+  not allowed here.
+- `anchors`: up to 32 local poses `{id,translation:[x,y,z],rotation:[x,y,z]}`.
+  Anchor IDs are 1–48 characters matching `[a-z][a-z0-9_-]*`, unique within an
+  entry. Values must be finite, with absolute value <=10000; coordinates are in
+  metres and Euler ZYX angles in radians. For CAD, these values apply after SDK
+  conversion and `scaleFactor`, as do expected local bounds. The builder does
+  not scale anchors again.
+- `provenance:{status,reference}`: `status` is `declared` or `measured`;
+  `reference` is nonempty text, up to 1024 characters, identifying the source
+  of the dimensions or measurements.
 
-`measured` — заявление автора записи с указанным источником. Чтение каталога
-не проводит измерений и не подтверждает это заявление. При сборке остаются обычные
-проверки фактических поз и bounds; геометрия робота ими не измеряется. Каталог
-можно пополнять проверенными SAT и источниками измерений без изменения кода.
+`measured` is the entry author's claim, supported by the specified reference.
+Reading the catalog does not perform measurements or validate that claim. Builds
+still check actual poses and bounds; these checks do not measure robot geometry.
+Verified SAT assets and measurement references can be added without code changes.
 
-Встроенные примеры имеют статус `declared`: это синтетические размеры. Стол
-`worktable-solid` — сплошной box, не сборка с ножками. Запись `tool` создаёт только
-статическую геометрию: категория не добавляет tooldata, TCP, крепление или захват.
-Файлы ABB, CAD и код компонентов в каталог не встраиваются и не скачиваются.
+The supplied examples have `declared` status and synthetic dimensions.
+`worktable-solid` is a solid box, not an assembly with legs. A `tool` entry creates
+only static geometry: the category does not add tooldata, a TCP, attachment, or
+gripping behavior. ABB files, CAD files, and component code are neither embedded
+in the catalog nor downloaded.
 
-## Экземпляры и точки размещения
+## Instances and placement anchors
 
-Спецификация версии 2 сохраняет обычные поля `name`, `units`, `station`, `objects`.
-Вместо полной геометрии можно указать `kind:component`:
+Version 2 specifications retain the usual `name`, `units`, `station`, and
+`objects` fields. Use `kind:component` instead of a full geometry definition:
 
 ```json
 {"key":"table","kind":"component","componentId":"worktable-solid","name":"Table",
  "pose":{"reference":"world","translation":[0.35,-0.3,0],"rotation":[0,0,0]}}
 ```
 
-`key`, `kind`, `componentId`, `pose` обязательны. Для Part обязателен `name`,
-для робота `name` запрещён. Допустим `expectedWorldBounds` для Part. Изменять
-размеры, источник, масштаб или модель через экземпляр нельзя: выберите другую
-запись каталога. В одном плане можно смешивать компоненты и обычные объекты/рамки
-версии 1; ограничения на число объектов, имена и одного робота сохраняются.
+`key`, `kind`, `componentId`, and `pose` are required. A Part requires `name`;
+a robot must not specify `name`. Parts may specify `expectedWorldBounds`.
+Dimensions, source, scale, and model cannot be overridden through an instance;
+select a different catalog entry instead. A plan may mix components with ordinary
+version 1 objects/frames. Object count, name, and single-robot limits still apply.
 
-Для размещения относительно точки ранее указанного компонента:
+To place an object relative to an anchor on an earlier component:
 
 ```json
 {"key":"product","kind":"component","componentId":"product-block","name":"Product",
@@ -139,56 +143,60 @@ API test-станции предусмотрен `existing-empty` с её точ
          "translation":[-0.05,-0.025,0],"rotation":[0,0,0]}}
 ```
 
-Поза означает положение **начала нового объекта** относительно локальных осей
-выбранной точки. Расчёт: World объекта-источника × его local anchor × заданная
-поза. В примере стол имеет top `[0.4,0.3,0.75]`, поэтому начало блока в World
-получится `[0.7,-0.025,0.75]`. Обе позы сохраняются в развёрнутой спецификации.
+The pose locates the **new object's origin** relative to the selected anchor's
+local axes. The calculation is: source object's World transform × its local
+anchor × the specified pose. In this example, the table's top is `[0.4,0.3,0.75]`,
+so the block origin in World is `[0.7,-0.025,0.75]`. Both object poses are retained
+in the expanded specification.
 
-`object` должен быть ключом более раннего экземпляра каталога, `anchor` — точным
-ID его точки. Циклы, ссылки вперёд и неизвестные точки отклоняются. Обычные
-`world`/`frame` позы продолжают работать. Anchor-поза вычисляется при подготовке
-и превращается в World; ссылки на SDK GUID и создание лишних Frames не нужны.
-Последующее смещение источника не перемещает деталь. Собственную точку `mount`
-нового объекта скрипт автоматически с выбранной точкой не совмещает.
+`object` must be the key of an earlier catalog instance, and `anchor` must be an
+exact anchor ID from that entry. Cycles, forward references, and unknown anchors
+are rejected. Ordinary `world`/`frame` poses continue to work. Anchor poses are
+computed during preparation and expanded to World; SDK GUID references and extra
+Frames are unnecessary. Moving the source later does not move the placed part.
+The script does not automatically align the new object's own `mount` anchor
+with the selected anchor.
 
-## Результат и проверка после открытия
+## Results and verification after reopening
 
-`result.json` и ответ проверки дополнительно содержат `catalogSha256`. Привязка
-`key -> GUID` и фактические позы/габариты остаются прежними. Пересборка DLL и
-перезапуск RobotStudio для поддержки самого каталога не нужны. Для выбранных
-`sphere`/`cylinder` обновлённый сборщик требует новую DLL с
-`primitiveInspectionVersion:1`, чтобы проверять CAD type/volume/area вместо
-процентного допуска AABB; см. [критерии приёмки](station-builder.md).
-После непройденной приёмки 01c6502 инспекция временно отключена (capability=0),
-поэтому сборка с cylinder/sphere останавливается до POST. Сам каталог и
-box/CAD/frame-сценарии этим не отключены.
+`result.json` and the verification response also include `catalogSha256`.
+The `key -> GUID` bindings and actual poses/bounds remain unchanged. The catalog
+feature itself does not require rebuilding the DLL or restarting RobotStudio.
+For selected `sphere`/`cylinder` objects, the updated builder requires a DLL with
+`primitiveInspectionVersion:1` to check CAD type/volume/area instead of a percentage
+AABB tolerance; see the [acceptance criteria](station-builder.md).
+After the failed 01c6502 acceptance, inspection is temporarily disabled
+(capability=0), so cylinder/sphere builds stop before POST. The catalog and
+box/CAD/frame scenarios remain available.
 
-После штатного открытия сохранённого rsstn:
+After opening the saved rsstn through the normal host workflow:
 
 ```powershell
 ./scripts/Build-Station.ps1 `
   -RunDirectory D:/tuke_work/RoboStud/test_core_api/catalog-build-unique -VerifyOnly
 ```
 
-Наружный каталог, исходная спецификация и CAD для завершённого VerifyOnly не нужны;
-проверка использует сохранённый снимок, GUID и actual GET, не отправляет POST и
-не ищет старые задания. Как и прежде, факт ручного открытия фиксируется отдельно.
-Постоянные связи, VC, программы, синхронизация, движения и коллизии этим этапом
-не добавлены. Живая приёмка версии 2 выполняется отдельно от автономных тестов.
+Completed `VerifyOnly` runs do not need the external catalog, source specification,
+or CAD. Verification uses the retained snapshot, GUIDs, and actual GET responses;
+it sends no POST and does not look up old jobs. Manual reopening is recorded
+separately, as before. This stage does not add persistent relationships, VCs,
+programs, synchronization, motion, or collision checking. Live version 2 acceptance
+is separate from offline tests.
 
-## Независимая приёмка 8 декабря 2026
+## Independent acceptance on December 8, 2026
 
-На коде `9372e67` основной v2-пример с IRB120, box-столом и блоком прошёл живую
-сборку, прямые GET по bindings, read-only повтор и штатный host reopen/VerifyOnly.
-Внешние копии каталога и спецификации были переименованы до исполнения: использован
-удержанный снимок. Дополнительный ordinary Frame/CAD/anchor сценарий подтвердил
-nonplanar позиции, матрицы вращения и bounds независимым расчётом; неиспользуемая
-запись с отсутствующей моделью не потребовалась. Выбранные неверные model/SHA
-отклонены до POST. Позиции, размеры и hash сохранялись после повторной загрузки
-основного примера; постоянных связей или лишних Frames не появилось.
+On `9372e67`, the main v2 example with an IRB120, box table, and block passed live
+assembly, direct GET checks using bindings, a read-only repeat, and normal host
+reopening/VerifyOnly. External catalog and specification copies were renamed
+before execution; the retained snapshot was used. An additional ordinary
+Frame/CAD/anchor scenario verified nonplanar positions, rotation matrices, and
+bounds by independent calculation. An unused entry with a missing model was not
+required. Selected invalid model/SHA values were rejected before POST. Poses,
+dimensions, and the file hash persisted after reopening the main example; no
+persistent relationships or extra Frames were introduced.
 
-Та приёмка использовала старую DLL `da43cd2` и не проверяла новые CAD primitive
-properties. Отдельный v1 main остался незавершённым на SupportA: его отклонение
-AABB 1.51922% radius превысило прежнюю политику 1%. Новый CAD-критерий требует
-отдельного развёртывания/живой проверки; положительная приёмка каталога не
-подтверждает эту ещё непроверенную возможность.
+That acceptance used the older `da43cd2` DLL and did not check the new CAD primitive
+properties. A separate v1 main build remained incomplete at SupportA: its AABB
+inward deviation of 1.51922% of the radius exceeded the former 1% policy. The new
+CAD criterion requires separate deployment and live verification. Catalog
+acceptance does not establish that this still-unverified feature works.

@@ -105,7 +105,7 @@ do not save or replace the file concurrently from another process.
 `POST /api/station/open` accepts:
 
 ```json
-{"requestId":"112233445566778899aabbccddeeff00","stationFile":"D:\\Stations\\Моя станция.rsstn","expectedSha256":"<64 hex SHA-256>","acknowledgeControllerStartup":true,"readOnly":true}
+{"requestId":"112233445566778899aabbccddeeff00","stationFile":"D:\\Stations\\My station.rsstn","expectedSha256":"<64 hex SHA-256>","acknowledgeControllerStartup":true,"readOnly":true}
 ```
 
 All fields except `readOnly` and `initializeHost` are required. `readOnly` is an optional strict boolean,

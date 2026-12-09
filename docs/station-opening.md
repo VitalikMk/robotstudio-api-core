@@ -1,81 +1,87 @@
-# Открытие нужной станции через API
+# Opening a selected station through the API
 
-`POST /api/station/open` принимает полный путь к существующему локальному `.rsstn`.
-Он больше не требует `%LOCALAPPDATA%/RobotStudioApiCore/TestStations` и имени
-`API_Core_Test_*`. Можно выбрать файл на другом локальном диске, с пробелами и
-Unicode в имени. Сам API работает на `127.0.0.1:8766` с прежним токеном.
+`POST /api/station/open` accepts the full path to an existing local `.rsstn`.
+It no longer requires `%LOCALAPPDATA%/RobotStudioApiCore/TestStations` or an
+`API_Core_Test_*` filename. Files may be on another local drive and have spaces
+or Unicode in their names. The API still uses `127.0.0.1:8766` and the existing
+token.
 
-Изменение требует обновить add-in и безопасно перезапустить RobotStudio.
-`GET /api/status.stationOpenPathScope` у новой версии равен `LocalAbsoluteRsstn`.
-Замена только PowerShell-скриптов не обновляет уже загруженную DLL.
+This change requires updating the add-in and safely restarting RobotStudio.
+In the new version, `GET /api/status` reports
+`stationOpenPathScope: "LocalAbsoluteRsstn"`. Replacing only the PowerShell scripts
+does not update an already loaded DLL.
 
-## Известное ограничение
+## Known limitation
 
-На RobotStudio 26.3.11844.1 открытие после штатной инициализации принято, а холодный
-`Station.LoadAsync` падает в `GeoPart.Facet`. В установленной версии сервис геометрии
-регистрируется при инициализации Station subsystem, а плагин с `Dependencies=None`
-может работать раньше. Замена зависимости на `Station` только откладывает запуск
-API до загрузки подсистемы и сама по себе не даёт холодного открытия через API.
+On RobotStudio 26.3.11844.1, opening after normal host initialization has passed
+acceptance, but cold `Station.LoadAsync` fails in `GeoPart.Facet`. In the installed
+version, the geometry service is registered when the Station subsystem initializes,
+while a plugin with `Dependencies=None` may run earlier. Changing the dependency
+to `Station` only delays API startup until the subsystem loads; it does not by
+itself enable cold opening through the API.
 
-Для холодного открытия добавлен необязательный **`initializeHost:true`** (по умолчанию
-false). До единственного вызова LoadAsync он выполняет уже используемую API команду
-`FileNewStation`, ждёт готовности, сохраняет пустую служебную станцию в
-`TestStations/<requestId>/API_Core_Test_<requestId>.rsstn` и закрывает только эту
-чистую пустую станцию. Оба созданных файла — первоначальный файл хоста и API-копия —
-остаются на диске; их пути возвращаются в `result.hostInitialization.creation`.
-Затем повторно проверяются пустой host и SHA входа и загружается нужный файл.
-Это явный обход инициализации, а не исправление внутреннего SDK. Живая приёмка
-нового режима ещё не выполнена. Private API и повторов LoadAsync нет.
+Cold opening has an optional **`initializeHost:true`** mode (default false).
+Before the single LoadAsync call, it runs the API's existing `FileNewStation`
+command, waits for readiness, saves the empty initialization station to
+`TestStations/<requestId>/API_Core_Test_<requestId>.rsstn`, and closes only that
+clean empty station. Both created files, the initial host file and the API copy,
+remain on disk; their paths are returned in `result.hostInitialization.creation`.
+It then rechecks the empty host and input SHA and loads the requested file.
+This is an explicit initialization workaround, not a fix inside the SDK. Live
+acceptance of the new mode is pending. No private API or repeated LoadAsync calls
+are used.
 
-Если служебная станция изменилась, появились другие проекты или закрытие не
-подтверждено, операция останавливается и входной файл не загружается. При отказе
-позже служебный файл всё равно остаётся по пути с исходным requestId. Уже открытая
-пользовательская станция блокирует операцию до создания служебной станции.
+If the initialization station changes, other projects appear, or closing cannot
+be confirmed, the operation stops without loading the input file. If a later step
+fails, the initialization file still remains at the path containing the original
+requestId. An already open user station blocks the operation before initialization
+station creation.
 
-При отказе сохранить прежний ID, job/state и локальный stack trace. Не менять ID
-ради повторного открытия после неопределённого результата.
+After a failure, retain the original ID, job/state, and local stack trace. Do not
+change IDs to retry opening after an uncertain outcome.
 
-## Подготовка
+## Preparation
 
-Нужны `projects=[]`, отсутствие active project, неактивный симулятор и time=0.
-Текущие проекты API сам не закрывает и не сохраняет. Сначала проверяются документы,
-несохранённая работа, контроллер и результаты симуляции. Если станция dirty после
-диагностики, не сбрасывайте флаг и не закрывайте её с потерей состояния.
+Requires `projects=[]`, no active project, an inactive simulator, and time=0.
+The API does not close or save pre-existing projects. First check documents,
+unsaved work, controller state, and simulation results. If a station is dirty
+after diagnosis, do not reset its dirty flag or close it with loss of state.
 
-Выберите доверенный файл. Загрузка может запускать связанные виртуальные контроллеры
-силами RobotStudio. `acknowledgeControllerStartup:true` обязателен даже при
-`readOnly:true`; read-only не гарантирует отсутствия startup эффектов и не разрешает
-RAPID/моторы/движение. Для нынешней приёмки нужны станции без контроллеров.
-Защищённые ST_Palletizing_80* не открывать ради теста.
+Select a trusted file. RobotStudio may start associated virtual controllers when
+loading it. `acknowledgeControllerStartup:true` is required even with
+`readOnly:true`; read-only mode does not guarantee the absence of startup effects
+or authorize RAPID, motors, or motion. Current acceptance scenarios require
+controller-free stations. Do not open protected ST_Palletizing_80* stations for
+testing.
 
-## Запрос и PowerShell 7
+## Request and PowerShell 7
 
 ```json
 {
   "requestId": "112233445566778899aabbccddeeff00",
-  "stationFile": "D:\\Stations\\Моя станция.rsstn",
-  "expectedSha256": "<64 hex SHA-256 выбранного файла>",
+  "stationFile": "D:\\Stations\\My station.rsstn",
+  "expectedSha256": "<64 hex SHA-256 of the selected file>",
   "acknowledgeControllerStartup": true,
   "readOnly": true,
   "initializeHost": true
 }
 ```
 
-`readOnly` — необязательный boolean, по умолчанию false для совместимости.
-`initializeHost` также строгий boolean; false или отсутствие сохраняет прямой путь
-загрузки для уже инициализированного RobotStudio. True создаёт служебную станцию
-даже на тёплом хосте, поэтому включайте его только при необходимости.
-Путь абсолютный, до 1024 символов. UNC/сетевые пути, устройства, ADS-потоки,
-относительные пути, links/junctions и неоднозначные Windows имена отклоняются.
-Переменные окружения сервер не разворачивает. Поиск по одному имени по всему
-компьютеру не выполняется. Copy/Save As пока создают новые файлы в API TestStations.
+`readOnly` is an optional boolean, default false for compatibility.
+`initializeHost` is also a strict boolean. False or omission retains direct loading
+for an already initialized RobotStudio host. True creates an initialization station
+even on a warm host, so enable it only when needed.
+The path must be absolute, up to 1024 characters. UNC/network paths, devices,
+ADS streams, relative paths, links/junctions, and ambiguous Windows names are
+rejected. The server does not expand environment variables or search the computer
+by filename. Copy/Save As still create new files in API TestStations.
 
-Создайте собственную новую директорию доказательств вне исходников один раз,
-например `D:/tuke_work/RoboStud/test_core_api/open-my-station`. Затем:
+Create your own new evidence directory outside the source tree once, for example
+`D:/tuke_work/RoboStud/test_core_api/open-my-station`. Then run:
 
 ```powershell
 Import-Module ./scripts/RobotStudioApi.psm1 -Force
-$file = 'D:\Stations\Моя станция.rsstn'
+$file = 'D:\Stations\My station.rsstn'
 $id = [guid]::NewGuid().ToString('N')
 $json = [ordered]@{
   requestId = $id
@@ -91,34 +97,37 @@ $intent = New-RsApiIntent -Directory 'D:/tuke_work/RoboStud/test_core_api/open-m
 $receipt = Invoke-RsApiIntent -IntentPath $intent
 $receipt.Job
 
-# После потери ответа — только чтение прежнего ID:
+# After a lost response, only read the original ID:
 $receipt = Receive-RsApiJob -IntentPath $intent
 ```
 
-Токен считывается клиентом при запросе; при перенаправленном LOCALAPPDATA укажите
-настоящий `-TokenPath`. Принятие — `202/jobId`, окончательный ответ внутри job.result.
-Перед POST на диске уже должны быть точные JSON и UUID. Менять тело с прежним ID
-нельзя; readOnly также входит в точный fingerprint операции.
-initializeHost также входит в fingerprint: добавлять его в прежний failed/uncertain
-intent нельзя. После неопределённого открытия не пытайтесь этим флагом восстановить
-тот же процесс; сначала требуется ручная сверка и безопасный новый сеанс.
+The client reads the token when sending a request. If LOCALAPPDATA is redirected,
+provide the actual `-TokenPath`. Admission returns `202/jobId`; the final result
+is inside job.result. Exact JSON and the UUID must already be on disk before POST.
+Do not change the body for an existing ID; readOnly is part of the exact operation
+fingerprint.
+initializeHost is also part of the fingerprint: do not add it to a retained
+failed/uncertain intent. After an uncertain open, do not use this flag to recover
+the same process; first inspect the actual state and arrange a safe new session.
 
-## Проверка и диагностика
+## Verification and diagnosis
 
-Job done/false возвращает stationId, stationFile, фактический readOnly, sha256,
-stationDirty, openedProjectIds, controllers и mappings. Сверьте ID И путь с
-новыми GET status/projects/simulation/controllers и объекты по ID. Присутствие
-правильного файла само по себе не означает успешного открытия. Хэш проверяется
-до и после загрузки; это не блокировка сторонних изменений и не проверка всех
-зависимостей. API не вызывает Save, команды запуска контроллера, RAPID, моторы,
-синхронизацию или симуляцию.
+A job with status=done/outcomeUncertain=false returns stationId, stationFile,
+actual readOnly, sha256, stationDirty, openedProjectIds, controllers, and mappings.
+Check both the ID and path against fresh GET status/projects/simulation/controllers
+responses, and read objects by ID. The presence of the right file alone does not
+establish a successful open. The hash is checked before and after loading; this
+does not lock out external changes or verify every dependency. The API does not
+save the input station or invoke controller start, RAPID, motor, synchronization,
+or simulation commands. Explicit initializeHost mode saves only its own empty
+initialization station as described above.
 
-При ошибке после SDK вызова может остаться загруженная станция/файловый handle;
-outcomeUncertain требует фактической сверки. Дополнительный локальный файл
+A failure after the SDK call may leave a loaded station or file handle;
+outcomeUncertain requires checking the actual state. The additional local file
 `%LOCALAPPDATA%/RobotStudioApiCore/Diagnostics/StationOpen/<jobId>.failure.json`
-содержит ограниченные exception type/HResult/stack, без сообщений исключений,
-заголовков и токена. Он не передаётся по HTTP и не заменяет job/state.
+contains bounded exception types/HResults/stacks, without exception messages,
+headers, or the token. It is not sent over HTTP and does not replace job/state.
 
-GET jobs/id/state для open может читать хэш ровно того входного `.rsstn`, который
-сохранён в запросе, даже вне TestStations. Файл не открывается в SDK, результат
-задания не исправляется и новый POST не создаётся.
+For an open job, GET jobs/id/state may hash only the exact input `.rsstn` retained
+in that request, even outside TestStations. It does not open the file in the SDK,
+change the job outcome, or create a new POST.
