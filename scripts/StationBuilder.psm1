@@ -250,7 +250,7 @@ function Assert-RsBuildAssets($Spec,[string]$CadDirectory,[string]$TokenPath) {
         $status=Get-RsBuildResource '/api/status' $TokenPath
         $version=if($status -is [Collections.IDictionary]){$status['primitiveInspectionVersion']}
             elseif($status.PSObject.Properties.Name -contains 'primitiveInspectionVersion'){$status.primitiveInspectionVersion}else{$null}
-        if($version -ne 1){throw 'Curved primitive verification is unavailable: primitiveInspectionVersion=1 is required. Inspect primitiveInspectionState; CAD inspection may be disabled pending validation. No POST was issued.'}
+        if($version -ne 2){throw 'Curved primitive verification is unavailable: validated SDK PrimitiveSize inspection (primitiveInspectionVersion=2) is required. Inspect primitiveInspectionState; CAD inspection remains disabled pending native validation. No POST was issued.'}
     }
     $robots=@($Spec.objects|Where-Object kind -CEQ 'robot')
     if($robots.Count){
@@ -312,28 +312,33 @@ function Assert-RsBuildClose($Actual,$Expected,[double]$Tolerance=0.0000001) {
 }
 
 function Get-RsBuildVerificationPolicy {
-    return @{version=2;absoluteTolerance=0.0000001;primitivePhysicalRelativeTolerance=0.000001;
-        curvedBounds='AnalyticEnvelope';curvedOutwardTolerance=0.0000001;primitiveInspectionVersion=1}
+    return @{version=3;absoluteTolerance=0.0000001;primitiveDimensionRelativeTolerance=0.000000001;
+        primitiveDimensions='SdkPrimitiveSize';curvedBounds='AnalyticEnvelope';curvedOutwardTolerance=0.0000001;primitiveInspectionVersion=2}
 }
 
 function Assert-RsBuildPrimitiveGeometry($Object,$Primitive) {
-    if($null -eq $Primitive -or !$Primitive.available){throw "Primitive CAD properties unavailable: $($Object.key); inspect the updated DLL and saved body, do not retry creation"}
-    if($Primitive.bodyCount -ne 1 -or $Primitive.kind -cne $Object.kind -or $Primitive.units.volume -cne 'm3' -or
-        $Primitive.units.surfaceArea -cne 'm2' -or $Primitive.units.translation -cne 'm' -or $Primitive.units.angles -cne 'rad' -or $Primitive.pose.reference -cne 'part'){
+    if($null -eq $Primitive -or !$Primitive.available){throw "Primitive CAD dimensions unavailable: $($Object.key); inspect the saved body, do not retry creation"}
+    if($Primitive.bodyCount -ne 1 -or $Primitive.kind -cne $Object.kind -or $Primitive.dimensionSource -cne 'SdkPrimitiveSize' -or
+        $Primitive.units.size -cne 'm' -or $Primitive.units.translation -cne 'm' -or $Primitive.units.angles -cne 'rad' -or $Primitive.pose.reference -cne 'part'){
         throw "Unexpected primitive body/type/units: $($Object.key)"
     }
     $pose=Get-RsBuildTransform $Primitive.pose
     Assert-RsBuildClose $pose.t @(0,0,0);Assert-RsBuildClose $pose.r @(1,0,0,0,1,0,0,0,1)
-    $r=[double]$Object.radius
-    if($Object.kind -ceq 'cylinder'){
-        $volume=[Math]::PI*$r*$r*[double]$Object.height
-        $area=2*[Math]::PI*$r*($r+[double]$Object.height)
-    } else {$volume=(4.0/3)*[Math]::PI*$r*$r*$r;$area=4*[Math]::PI*$r*$r}
+    # This candidate contract stays gated by capability 2. The add-in still
+    # advertises 0: merely changing the consumer must not enable CAD getters.
+    # SDK cylinder size is [radiusX,radiusY,height]; sphere is [radius,0,0].
+    # Compare both cylinder radii to reject elliptical cylinders. These are
+    # SDK-maintained CAD primitive dimensions, not requested Part attributes.
+    Assert-RsBuildVector $Primitive.size 1000000000
+    $expected=if($Object.kind -ceq 'cylinder'){@([double]$Object.radius,[double]$Object.radius,[double]$Object.height)}else{@([double]$Object.radius,0,0)}
     $policy=Get-RsBuildVerificationPolicy
-    foreach($pair in @(@($Primitive.volume,$volume),@($Primitive.surfaceArea,$area))){
-        $a=$pair[0];$e=$pair[1]
-        if($a -isnot [ValueType] -or $a -is [bool] -or ![double]::IsFinite([double]$a) -or $a -le 0 -or ![double]::IsFinite($e) -or $e -le 0 -or
-            [Math]::Abs($a-$e) -gt ($e*$policy.primitivePhysicalRelativeTolerance)){throw "Primitive CAD volume/area differs from specification: $($Object.key)"}
+    for($i=0;$i -lt 3;$i++){
+        $a=[double]$Primitive.size[$i];$e=$expected[$i]
+        # No absolute floor: a wrong tiny radius must not pass. Unused sphere
+        # components must be zero. Volume/area are not dimension measurements.
+        if(($e -eq 0 -and $a -ne 0) -or ($e -gt 0 -and ($a -le 0 -or [Math]::Abs($a/$e-1) -gt $policy.primitiveDimensionRelativeTolerance))){
+            throw "Primitive CAD dimensions differ from specification: $($Object.key), component $i"
+        }
     }
 }
 

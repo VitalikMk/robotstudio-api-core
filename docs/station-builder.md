@@ -6,21 +6,21 @@ the builder validates and executes that specification. It does not interpret pro
 choose missing engineering dimensions, or provide a new HTTP mega-operation.
 API Core owns this client contract; RobotStudio's live model and saved file remain
 authoritative. The orchestration remains client-side. Curved-primitive validation
-requires an accepted add-in exposing `primitiveInspectionVersion:1`; box/CAD-only
+requires an accepted add-in exposing `primitiveInspectionVersion:2`; box/CAD-only
 builds and catalog expansion can use the earlier protocol-2 add-in.
 
 **Curved acceptance is currently blocked.** Independent testing of 01c6502 found
 ~30.15 ppm Volume error for SupportA against a 1 ppm criterion, and a clean to
-dirty transition during GET. CAD inspection is disabled (capability 0) until getter
-effects and a justified measurement criterion are established. No tolerance was
-silently increased and no dirty flag was reset. Cylinder/sphere builds stop before
-POST; box/CAD/frame/catalog scenarios remain available. Direct primitive creation
-is separate from builder acceptance. The policy-2 formulas below describe the
-suspended attempt, not proven SDK accuracy.
+dirty transition during GET. CAD inspection remains disabled (capability 0).
+Policy 3 stages an SDK `PrimitiveSize` criterion in the client, without activating
+any CAD reader. Its component semantics and read-only behavior still require
+independent native acceptance. Cylinder/sphere builds stop before POST with both
+capability 0 and the rejected physical-property capability 1. Box/CAD/frame/catalog
+scenarios remain available. Direct creation is separate from builder acceptance.
 
 Specification version 1 describes explicit objects. Version 2 adds reusable local
 component catalogs and placement relative to named local anchors, expanded into
-the same operations before execution. See the [Russian catalog guide](component-catalog.md)
+the same operations before execution. See the [component catalog guide](component-catalog.md)
 and `docs/examples/catalog-station.json`. Existing version-1 plans remain unchanged.
 
 ## One command
@@ -187,14 +187,32 @@ for a correctly admitted cylinder of radius 0.035 m; radius 0.03 m differed by
 0.27962%. The previous 1% policy rejected the former. It is superseded, rather
 than repeatedly increasing a percentage based on individual observations.
 
-Policy version 2 requires `GET /api/objects/{id}.primitive` for `sphere` and
-`cylinder`: one known CAD primitive, the requested kind, identity Body pose in the
-Part frame, and finite positive SDK `Body.Volume`/`Body.SurfaceArea` in m3/m2.
-They are compared to analytic formulas with **1e-6 relative tolerance**, without
-an absolute floor that could accept wrong tiny primitives. Cylinder volume is
-pi*r²*h and area is 2*pi*r*(r+h); sphere volume is 4*pi*r³/3 and area is 4*pi*r².
-Together with type/body pose and the cylinder's strict axial bounds, these are
-the dimension checks. `PrimitiveSize` component semantics are not guessed.
+The suspended policy 2 compared CAD Volume/SurfaceArea with analytic formulas at
+1e-6 relative tolerance. The reported SupportA Volume failed it; no justified SDK
+mass-property accuracy bound was established. Policy 3 uses CAD primitive
+dimensions instead. It does not relax that physical tolerance or infer dimensions
+from mass properties or graphical bounds.
+
+The **candidate** capability-2 `primitive` representation requires `available:true`,
+`bodyCount:1`, matching `kind`, identity Body `pose` relative to `part`,
+`dimensionSource:"SdkPrimitiveSize"`, and `size`, the unmodified public
+`Body.PrimitiveSize` vector. Units are `size:"m"`, `translation:"m"`, `angles:"rad"`.
+For a cylinder, size must match `[radius,radius,height]`; for a sphere,
+`[radius,0,0]`. Both cylinder radii are checked to reject elliptical cylinders.
+Positive components use 1e-9 relative comparison with no absolute floor; unused
+sphere components must be exactly zero. This is a numeric comparison policy for
+stored SDK dimensions, not a CAD-kernel physical accuracy guarantee.
+
+ABB documents `PrimitiveSize` as dimensions for known primitives, and says
+`PrimitiveType` becomes Unknown after import/modification in the
+[Body reference](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Body.html).
+Metadata/IL inspection of the installed SDK 26.3.11844.1 on December 9, 2026 showed
+that `Body.PrimitiveSize` delegates to `GetBodyPrimitiveSize`, which reads a native
+vector attribute. The cylinder factory supplies its two radii and height to
+`SetPrimitiveAttributes`; the sphere factory supplies radius and two zeros.
+Only public Body APIs are proposed for integration; no private SDK method was
+invoked. These implementation observations need native confirmation and do not
+establish a contract for other SDK versions or persistence after reopen.
 
 The graphical radial AABB must be finite, ordered, noncollapsed, straddle zero,
 and stay inside the analytic envelope (1e-7 m outward numeric tolerance). Its
@@ -202,20 +220,24 @@ inward deviation is no longer treated as a measured radius. Cylinder Z base/heig
 box/CAD dimensions, and every Part position/rotation retain 1e-7 absolute tolerance.
 Explicit `expectedWorldBounds` is still compared at 1e-7 m.
 
-This depends on actual CAD properties, not just an earlier successful request or
-an attribute containing requested dimensions. Missing/unknown/modified/multiple
-bodies, invalid properties, wrong units/kind, or a nonidentity Body pose cause
-verification to fail. The new reader and preservation of primitive metadata on
-host reopen require live acceptance; compilation and mocks do not establish it.
-ABB documents the public properties and `Unknown` after import/modification in
-the [Body reference](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Body.html).
+This depends on SDK-maintained CAD primitive metadata, not a successful creation
+job or custom Part attributes copied from the request. Missing/unknown/modified/
+multiple bodies, invalid sizes, wrong source/units/kind, or nonidentity Body pose
+fail verification. The disabled GET implementation still returns unavailable;
+this change does not add the candidate representation to a running API.
 
 Before a new or resumed build containing curved primitives, the assets preflight
-checks `GET /api/status.primitiveInspectionVersion == 1`. An older loaded DLL
-fails this check **before any POST**. Deploy the new add-in safely before testing
-such plans. This is separate from the catalog feature, which remains client-only.
-An unavailable primitive after reopening also stops read-only verification; no
-automatic fallback to the old percentage or shape recreation is provided.
+checks `GET /api/status.primitiveInspectionVersion == 2`. The current add-in and
+the old capability-1 reader fail this check **before any POST**. Capability 2 must
+not be advertised until native acceptance establishes dimension mapping,
+Unknown after geometry modification, reopen persistence and read-only behavior.
+In particular, IL inspection found that first `Bodies[index]` access can reach
+`BodyDefinition.GetBody`, create a Body wrapper and register an
+`AddBodyInstanceChange`. This is a candidate explanation of the dirty observation,
+not an isolated native root cause. Merely replacing Volume with PrimitiveSize
+does not solve it. Do not suppress undo tracking, reset IsDirty or re-enable the
+reader on this evidence alone. An unavailable primitive after reopening also
+stops verification; no fallback or shape recreation is provided.
 
 Box World bounds match transformed corners. Other World bounds must be finite/
 ordered and lie within the transformed expected local envelope; this does not
@@ -226,7 +248,7 @@ The complete inventory also rejects unexpected root graphic objects and frames.
 
 Final save must finish clean. `result.json` includes name-to-ID `bindings`, actual
 object snapshots, station path, saved SHA-256, saved/verified flags, the applied
-`verificationPolicy` (version 2, absolute/physical relative tolerances, analytic
+`verificationPolicy` (version 3, absolute/dimension relative tolerances, analytic
 envelope and required primitive inspection version), and explicit
 `collisionChecked:false`, `motionStarted:false`, `reopenedVerified:false`.
 SHA reading uses shared read/write/delete access compatible with the host's file
@@ -253,10 +275,11 @@ build and a host reopen are separate acceptance checks.
 Regression coverage includes the real read-only/dirty library inventory shape,
 robot-first continuation with retained IDs, rejection of foreign/writable/active/
 duplicate projects (including a different station copy with the same station ID),
-the observed sphere/SupportA bounds with synthetic CAD properties and negative
-checks for wrong volume/area/kind/units/body pose/count, missing properties,
-oversize/collapsed/invalid bounds, wrong height and old-DLL rejection before POST.
-Actual CAD properties are not present in the old reports, so their live values
-and persistence still need testing. Existing plans/intents keep their exact IDs
-and JSON; their files and historical results are not rewritten. Verification
+the observed sphere/SupportA bounds with synthetic CAD dimensions and negative
+checks for wrong radii/height/kind/units/source/body pose/count, missing/invalid
+sizes, tiny wrong radii, oversize/collapsed/invalid bounds, wrong axial bounds and
+capability 0/1 rejection before POST. The reported SupportA Volume is included to
+ensure it is not used as a dimension criterion. Actual PrimitiveSize values and
+their persistence/read-only behavior still need testing. Existing plans/intents
+keep their exact IDs and JSON; their files and historical results are not rewritten. Verification
 returns the current policy even for a result originally recorded under the old one.
