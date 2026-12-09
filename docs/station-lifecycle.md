@@ -108,7 +108,7 @@ do not save or replace the file concurrently from another process.
 {"requestId":"112233445566778899aabbccddeeff00","stationFile":"D:\\Stations\\Моя станция.rsstn","expectedSha256":"<64 hex SHA-256>","acknowledgeControllerStartup":true,"readOnly":true}
 ```
 
-All fields except `readOnly` are required. `readOnly` is an optional strict boolean,
+All fields except `readOnly` and `initializeHost` are required. `readOnly` is an optional strict boolean,
 default false to preserve existing requests. File string length is at most 1024;
 SHA-256 must be 64 hexadecimal characters, compared case-insensitively. File must
 be an existing absolute local `.rsstn`, with no fixed directory or filename prefix.
@@ -126,6 +126,11 @@ effects; it is not an instruction to start RAPID or motors and does not replace
 an agreed test scenario. Do not call this route on a station with a controller
 until its startup, stop and recovery scenario is authorized. Use a controller-free
 station for static lifecycle checks.
+
+Optional `initializeHost: true` explicitly creates, saves and closes a request-owned
+empty test station before the single SDK load, to initialize a cold host. It defaults
+to false. Existing projects still block the operation; initialization files are
+preserved. See [station-opening.md](station-opening.md) for effects and pending live acceptance.
 
 The bridge awaits SDK load with the requested read-only mode on the UI context,
 checks the exact loaded file and project set (the Station plus only its actually

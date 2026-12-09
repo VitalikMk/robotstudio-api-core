@@ -105,11 +105,23 @@ public static partial class Bridge
         if (!File.Exists(path) || !string.Equals(StationFileHash.Compute(path), request.ExpectedSha256, StringComparison.Ordinal))
             throw new SceneConflictException("Expected station file and SHA-256 must match");
         if (SynchronizationContext.Current == null) throw new InvalidOperationException("Missing UI context");
-        markInvoked();
         // Do not call VirtualController.StartAsync or any program/motor command.
         // Host/controller startup effects still require the caller's agreed scenario.
         try
         {
+            object? hostInitialization = null;
+            if (request.InitializeHost)
+            {
+                hostInitialization = await InitializeHostForStationOpen(request.RequestId);
+                // Host dispatch yielded to the UI. Recheck the input and empty host
+                // before the single SDK load, even if initialization succeeded.
+                RequireInactiveSimulator();
+                if (Project.OpenProjects.Count != 0 || Project.ActiveProject != null || Simulator.CurrentTime != 0 ||
+                    !string.Equals(RequireStationOpenPath(path), path, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(StationFileHash.Compute(path), request.ExpectedSha256, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Station open preconditions changed during host initialization");
+            }
+            markInvoked();
             var station = await Station.LoadAsync(path, request.ReadOnly);
             if (Station.IsLoading || !Project.OpenProjects.Contains(station) ||
                 !string.Equals(station.FileInfo?.FullName, path, StringComparison.OrdinalIgnoreCase) ||
@@ -134,6 +146,7 @@ public static partial class Bridge
                 stationId = station.UniqueId.ToString(), stationFile = station.FileInfo?.FullName,
                 stationDirty = station.IsDirty, opened = true, controllerStartupAcknowledged = true,
                 readOnly = station.ReadOnly, sha256 = request.ExpectedSha256,
+                hostInitialization,
                 openedProjectIds = Project.OpenProjects.Select(p => p.UniqueId).ToArray(),
                 controllers = ReadControllerStates(station), simulationState = Simulator.State.ToString(),
                 mappings = station.VirtualControllers.Select(controller => new
@@ -152,6 +165,33 @@ public static partial class Bridge
                 "RobotStudioApiCore", "Diagnostics", "StationOpen"), request.RequestId, ex);
             throw;
         }
+    }
+
+    private static async Task<object> InitializeHostForStationOpen(string requestId)
+    {
+        // Explicit opt-in only. Reuse the already supported cold-creation path;
+        // never invoke private services, close pre-existing work, or retry a load.
+        var creation = await CreateTestStation(requestId);
+        var station = Station.ActiveStation;
+        var expectedFile = Path.Combine(TestStationRoot, requestId, "API_Core_Test_" + requestId + ".rsstn");
+        if (station == null || Station.IsLoading || Project.OpenProjects.Count != 1 ||
+            !ReferenceEquals(Project.ActiveProject, station) || !Project.OpenProjects.Contains(station) ||
+            !string.Equals(station.FileInfo?.FullName, expectedFile, StringComparison.OrdinalIgnoreCase) ||
+            station.ReadOnly || station.IsDirty || station.VirtualControllers.Count != 0 ||
+            station.GraphicComponents.Count != 0 || station.Attachments.Count != 0 ||
+            Simulator.State != SimulationState.Ready || Simulator.CurrentTime != 0)
+            throw new InvalidOperationException("Initialization station is not the unchanged empty station created by this request; left open");
+        var stationId = station.UniqueId.ToString();
+        MutationStage("close-initialization-station", true);
+        // No await between the ownership/clean checks and Close (which does not save).
+        station.Close();
+        MutationStage("wait-initialization-station-closed");
+        if (station.ClosingTask is { } closing) await closing.WaitAsync(TimeSpan.FromSeconds(15));
+        MutationStage("verify-host-initialized");
+        if (Station.IsLoading || Station.ActiveStation != null || Project.ActiveProject != null || Project.OpenProjects.Count != 0)
+            throw new InvalidOperationException("Initialization station did not close completely; no input load attempted");
+        return new { method = "RobotStudio.FileNewStation", stationId, stationFile = expectedFile,
+            closed = true, filesPreserved = true, creation };
     }
 
     private static string RequireStationOpenPath(string path)
