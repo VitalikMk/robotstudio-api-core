@@ -228,9 +228,12 @@ No API defect was reported in this scenario. The independent report is
 repository in `test_core_api` with its original evidence.
 
 This does not establish native coverage for foreign bindings, large graphs,
-flange/robot attachments or imported CAD attachment endpoints. The station
-specification/builder does not yet orchestrate these links; use retained individual
-API intents for now. Primitive inspection remains disabled, and cold-opening
+flange/robot attachments or imported CAD attachment endpoints. The
+[station builder](station-builder.md#static-part-attachments) now orchestrates
+keepWorld links; that integration still needs independent native acceptance.
+`GET /api/status.staticAttachmentVersion:1` advertises the capability used by
+its preflight; the 43d73a0 DLL predates this additional status field.
+Primitive inspection remains disabled, and cold-opening
 acceptance is separate. The reported final host state is historical, not a fresh
 observation of the running application.
 

@@ -6,6 +6,13 @@ geometry parameters, a description of the geometry origin, named local poses
 for `version: 2` specifications; existing version 1 specifications and plans
 continue to work.
 
+Version-2 source specifications may also include top-level `attachments` between
+expanded Part instance keys. The builder preserves final anchor-derived World
+poses and then creates keepWorld links; anchors themselves remain one-time placement
+references. See [static attachment specification and verification](station-builder.md#static-part-attachments).
+The optional field is retained in the source/catalog build plan. Specifications
+without it keep the same canonical expansion and retained request bodies.
+
 An agent or user first selects a component from the catalog, then assigns its
 instance a name and pose. Categories and tags help find suitable entries. The
 script does not automatically select equipment from a phrase such as "a table in

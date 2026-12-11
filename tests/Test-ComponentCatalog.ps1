@@ -43,6 +43,18 @@ try {
     $raw=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\docs\examples\components.json')
     $source=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\docs\examples\catalog-station.json')
     & $module {param($Raw,$Source)
+        $legacy=ConvertTo-RsCatalogSpecification $Source $Raw
+        if((ConvertFrom-RsStrictJson $legacy).Contains('attachments')){throw 'Legacy catalog expansion gained an attachment field'}
+        $spec=ConvertFrom-RsStrictJson $Source
+        $spec.attachments=@(@{key='tableProduct';parent='table';child='product';mode='keepWorld'})
+        $json=ConvertTo-RsCatalogSpecification ($spec|ConvertTo-Json -Depth 30) $Raw
+        $expanded=Read-RsBuildSpecification $json
+        if($expanded.attachments.Count -ne 1 -or $expanded.attachments[0].child -cne 'product' -or
+            @((Get-RsBuildSteps $expanded)|Where-Object route -CEQ '/api/attachments').Count -ne 1){throw 'Catalog lost attachment specification/step'}
+        $null=$spec.Remove('attachments')
+        if((ConvertTo-RsCatalogSpecification ($spec|ConvertTo-Json -Depth 30) $Raw) -cne $legacy){throw 'Legacy canonical expansion changed'}
+    } $raw $source
+    & $module {param($Raw,$Source)
         $catalog=ConvertFrom-RsStrictJson $Raw;$spec=ConvertFrom-RsStrictJson $Source
         # Rz(90) of table, plus Rx(90) at the anchor, then Ry(90) of the product.
         # Independent expected matrix/translation, including the gimbal branch.

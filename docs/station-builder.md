@@ -22,6 +22,9 @@ Specification version 1 describes explicit objects. Version 2 adds reusable loca
 component catalogs and placement relative to named local anchors, expanded into
 the same operations before execution. See the [component catalog guide](component-catalog.md)
 and `docs/examples/catalog-station.json`. Existing version-1 plans remain unchanged.
+Both specification versions optionally declare static Part attachments, described
+below. Their builder orchestration still requires independent native acceptance;
+the underlying API operations passed the limited scenario recorded in [objects](objects.md).
 
 ## One command
 
@@ -168,6 +171,60 @@ builder adds no generic SDK/command execution, VC, RAPID, motor, simulation,
 attachment, gripper-signal or synchronization operations.
 
 ## Verification and result
+
+### Static Part attachments
+
+Add an optional top-level field to an inline or catalog specification:
+
+```json
+"attachments": [
+  {"key":"tableProduct","parent":"table","child":"product","mode":"keepWorld"}
+]
+```
+
+Keys identify links in a separate namespace from object keys. They use the same
+1-48 character ASCII identifier pattern and are unique ignoring case. Parent and
+child are exact case-sensitive object keys; both must expand to Parts (box,
+cylinder, sphere or CAD), not robots or frames. Up to 63 links are supported for
+the existing 64-object limit. Self-links, cycles, second parents, duplicate link
+keys, unknown fields and nulls fail local preparation. An explicitly empty array
+requests verification of an empty attachment inventory.
+
+Builder mode is explicitly `keepWorld`; `mount` and offset fields are rejected.
+Specify the desired final object poses, including catalog-anchor placement, on
+the objects. All creation/placement steps run first. Then each link, in array order,
+gets its own fixed `attachment.<key>.create` step and retained protocol-2 intent for
+`POST /api/attachments`, before final save. Creating the links preserves all final
+World poses. The API's individual mount/detach/assembly-placement operations remain
+available separately; the builder does not detach, repair or move a linked assembly.
+
+Such plans require `GET /api/status.staticAttachmentVersion == 1` before any POST,
+including station creation. The accepted 43d73a0 DLL predates this status field;
+update the add-in safely before testing this orchestration. Curved Parts additionally
+retain the separate, currently unavailable PrimitiveSize capability requirement.
+Catalog expansion copies the attachment specification only after all objects are
+expanded, and pins it in the existing source/catalog/expanded specification hashes.
+
+Before each new POST, the builder reads the current attachment inventory and checks
+it against the links already acknowledged by retained job results. Before save and
+during VerifyOnly, the inventory must contain exactly the complete saved link set:
+matching unique GUIDs, endpoints, apiManaged=true, metre/radian units and SDK offsets
+relative to attachmentParent. Expected offsets are computed from the specified final
+World poses (inverse parent times child); translation and rotation-matrix elements
+use 1e-7 absolute tolerance. Missing, foreign, extra, duplicate or altered bindings
+stop the build without automatic repair. Object World poses remain independently
+verified. Attempted steps resume through Receive-RsApiJob only, retaining the exact
+original ID/body even after lost responses; attachment creation is never resubmitted.
+
+New results include `attachmentBindings` (link key to attachment GUID), `attachments`
+(actual snapshots) and `attachmentVerificationPolicy` version 1. Read-only inspection
+uses these saved IDs and fresh GETs, without job lookups or mutation. Plans/results
+without the optional field retain their previous steps, request JSON and result
+shape; no attachment GET or new capability is required for them. Existing plan files
+are not migrated or rewritten. Older clients reject the new field during strict
+parsing; use the updated builder for attachment specifications.
+
+### Object verification
 
 Completed objects are read through `GET /api/objects/{id}` before subsequent
 mutations, and the complete scene is checked **before final save**. Verification

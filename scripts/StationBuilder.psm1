@@ -66,7 +66,7 @@ function ConvertFrom-RsStrictJson([string]$Json) {
 
 function Read-RsBuildSpecification([string]$Json) {
     $spec=ConvertFrom-RsStrictJson $Json
-    Assert-RsBuildFields $spec @('version','name','units','station','objects')
+    Assert-RsBuildFields $spec @('version','name','units','station','objects') @('attachments')
     if($spec.version -isnot [long] -or $spec.version -ne 1){throw 'Unsupported specification version'}
     if($spec.name -isnot [string] -or $spec.name -cnotmatch '^[A-Za-z0-9_]{1,48}$'){throw 'Name must be 1-48 ASCII letters/digits/underscores'}
     if($spec.name.StartsWith('ST_Palletizing_80',[StringComparison]::OrdinalIgnoreCase)){throw 'Protected station name'}
@@ -113,7 +113,33 @@ function Read-RsBuildSpecification([string]$Json) {
         }
         if($obj.Contains('expectedWorldBounds')){Assert-RsBuildBounds $obj.expectedWorldBounds}
     }
+    if($spec.Contains('attachments')){Assert-RsBuildAttachmentsSpecification $spec}
     return $spec
+}
+
+function Assert-RsBuildAttachmentsSpecification($Spec) {
+    if($Spec.attachments -isnot [array] -or $Spec.attachments.Count -gt 63){throw 'Expected up to 63 static attachments'}
+    $objects=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach($obj in $Spec.objects){$objects.Add($obj.key,$obj)}
+    $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $parents=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($link in $Spec.attachments){
+        Assert-RsBuildFields $link @('key','parent','child','mode')
+        if($link.key -isnot [string] -or $link.key -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,47}$' -or !$keys.Add($link.key)){throw 'Invalid/duplicate attachment key'}
+        if($link.mode -cne 'keepWorld'){throw 'Builder attachments require mode keepWorld; specify final poses on the objects'}
+        foreach($key in @($link.parent,$link.child)){
+            if($key -isnot [string] -or !$objects.ContainsKey($key) -or $objects[$key].kind -cnotin @('box','cylinder','sphere','cad')){throw 'Attachment endpoints must name exact Part keys'}
+        }
+        if($link.parent -ceq $link.child -or !$parents.TryAdd($link.child,$link.parent)){throw 'Attachment child must have one distinct parent'}
+    }
+    foreach($child in $parents.Keys){
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $current=$child
+        while($parents.ContainsKey($current)){
+            if(!$seen.Add($current)){throw 'Attachment cycles are unsupported'}
+            $current=$parents[$current]
+        }
+    }
 }
 
 function Get-RsBuildSteps($Spec) {
@@ -124,6 +150,9 @@ function Get-RsBuildSteps($Spec) {
         $route=switch -CaseSensitive ($obj.kind){frame {'/api/frames'} robot {'/api/robots'} cad {'/api/parts/import-cad'} default {'/api/parts/primitive'}}
         $steps.Add(@{key=($obj.key+'.create');route=$route})
         if($obj.kind -cne 'frame' -and $obj.pose.reference -ceq 'frame'){$steps.Add(@{key=($obj.key+'.place');route='/api/objects/place'})}
+    }
+    if($Spec.Contains('attachments')){
+        foreach($link in $Spec.attachments){$steps.Add(@{key=('attachment.'+$link.key+'.create');route='/api/attachments'})}
     }
     $steps.Add(@{key='station.save';route='/api/station/save'})
     return $steps.ToArray()
@@ -246,6 +275,7 @@ function Assert-RsBuildHost($Context,[string]$TokenPath,[switch]$Empty,[switch]$
 }
 
 function Assert-RsBuildAssets($Spec,[string]$CadDirectory,[string]$TokenPath) {
+    if($Spec.Contains('attachments')){Assert-RsBuildAttachmentCapability (Get-RsBuildResource '/api/status' $TokenPath)}
     if(@($Spec.objects|Where-Object {$_.kind -cin @('cylinder','sphere')}).Count){
         $status=Get-RsBuildResource '/api/status' $TokenPath
         $version=if($status -is [Collections.IDictionary]){$status['primitiveInspectionVersion']}
@@ -266,6 +296,12 @@ function Assert-RsBuildAssets($Spec,[string]$CadDirectory,[string]$TokenPath) {
         try {$hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))} finally {$stream.Dispose()}
         if($hash -ine $obj.sha256){throw "CAD hash mismatch: $($obj.key)"}
     }
+}
+
+function Assert-RsBuildAttachmentCapability($Status) {
+    $version=if($Status -is [Collections.IDictionary]){$Status['staticAttachmentVersion']}
+        elseif($Status.PSObject.Properties.Name -contains 'staticAttachmentVersion'){$Status.staticAttachmentVersion}else{$null}
+    if($version -ne 1){throw 'Static attachment builds require staticAttachmentVersion=1 before any POST'}
 }
 
 # Double-precision Rz*Ry*Rx, with column vectors. Compare matrices, not Euler spellings.
@@ -425,11 +461,69 @@ function Read-RsBuildObjects($Spec,$Context,$Bindings,[string]$TokenPath,[switch
     return $observations
 }
 
+function Get-RsBuildRelativeTransform($Parent,$Child) {
+    # R_parent^T * (T_child - T_parent), R_parent^T * R_child.
+    $inverse=@{t=@(0,0,0);r=@($Parent.r[0],$Parent.r[3],$Parent.r[6],$Parent.r[1],$Parent.r[4],$Parent.r[7],$Parent.r[2],$Parent.r[5],$Parent.r[8])}
+    $difference=@{t=@(($Child.t[0]-$Parent.t[0]),($Child.t[1]-$Parent.t[1]),($Child.t[2]-$Parent.t[2]));r=$Child.r}
+    return Join-RsBuildTransform $inverse $difference
+}
+
+function Get-RsBuildAttachmentPolicy {
+    return @{version=1;staticAttachmentVersion=1;mode='keepWorld';absoluteMatrixTolerance=0.0000001;exactInventory=$true}
+}
+
+function Read-RsBuildAttachments($Spec,$Context,$Bindings,$AttachmentBindings,[string]$TokenPath,[switch]$Complete) {
+    $observations=[ordered]@{}
+    if(!$Spec.Contains('attachments')){return $observations}
+    if($AttachmentBindings -isnot [Collections.IDictionary]){throw 'Missing retained attachment bindings'}
+    if($Complete -and $AttachmentBindings.Count -ne $Spec.attachments.Count){throw 'Missing attachment bindings'}
+    $wantedKeys=@($Spec.attachments|ForEach-Object {$_.key})
+    $wantedIds=[Collections.Generic.HashSet[guid]]::new()
+    foreach($key in $AttachmentBindings.Keys){
+        $id=[guid]::Empty
+        if($key -cnotin $wantedKeys -or $AttachmentBindings[$key] -isnot [string] -or
+            ![guid]::TryParse($AttachmentBindings[$key],[ref]$id) -or !$wantedIds.Add($id) -or
+            @($Bindings.Values|Where-Object {[guid]$_ -eq $id}).Count){throw 'Invalid retained attachment bindings'}
+    }
+    $inventory=Get-RsBuildResource '/api/attachments' $TokenPath
+    if($inventory.stationId -ne $Context.stationId -or $inventory.stationFile -ine $Context.stationFile -or
+        $inventory.units.translation -cne 'm' -or $inventory.units.angles -cne 'rad' -or $inventory.attachments -isnot [array]){throw 'Attachment inventory station/file/units differs'}
+    $actuals=[Collections.Generic.Dictionary[guid,object]]::new()
+    foreach($actual in $inventory.attachments){
+        $id=[guid]::Empty
+        if(![guid]::TryParse($actual.attachmentId,[ref]$id) -or !$wantedIds.Contains($id) -or !$actuals.TryAdd($id,$actual)){
+            throw 'Unexpected or duplicate attachment in build'
+        }
+    }
+    if($actuals.Count -ne $wantedIds.Count){throw 'Attachment inventory differs from retained bindings'}
+    $expected=Get-RsBuildExpected $Spec
+    foreach($link in $Spec.attachments){
+        if(!$AttachmentBindings.Contains($link.key)){if($Complete){throw 'Missing attachment binding'};continue}
+        $actual=$actuals[[guid]$AttachmentBindings[$link.key]]
+        $parent=[guid]::Empty;$child=[guid]::Empty
+        if($actual.apiManaged -isnot [bool] -or !$actual.apiManaged -or
+            ![guid]::TryParse($actual.parentId,[ref]$parent) -or ![guid]::TryParse($actual.childId,[ref]$child) -or
+            $parent -ne [guid]$Bindings[$link.parent] -or $child -ne [guid]$Bindings[$link.child] -or $actual.offset.reference -cne 'attachmentParent'){
+            throw "Attachment endpoints/marker/reference differs: $($link.key)"
+        }
+        Assert-RsBuildVector $actual.offset.translation 1000000000;Assert-RsBuildVector $actual.offset.rotation
+        $pose=Get-RsBuildTransform $actual.offset
+        $relative=Get-RsBuildRelativeTransform $expected[$link.parent].transform $expected[$link.child].transform
+        Assert-RsBuildClose $pose.t $relative.t;Assert-RsBuildClose $pose.r $relative.r
+        $observations[$link.key]=$actual
+    }
+    return $observations
+}
+
 function Get-RsBuildBody($Step,$Spec,$Context,$Bindings) {
     $id=$Step.requestId
     if($Step.key -ceq 'station.create'){return ''}
     if($Step.key -ceq 'station.save-as'){$body=[ordered]@{requestId=$id;stationId=$Context.stationId;expectedStationFile=$Context.stationFile;name=$Spec.name}}
     elseif($Step.key -ceq 'station.save'){$body=[ordered]@{stationId=$Context.stationId;expectedStationFile=$Context.stationFile}}
+    elseif($Step.route -ceq '/api/attachments'){
+        $link=@($Spec.attachments|Where-Object key -CEQ $Step.key.Split('.')[1])[0]
+        $body=[ordered]@{stationId=$Context.stationId;expectedStationFile=$Context.stationFile;parentId=$Bindings[$link.parent];childId=$Bindings[$link.child];mode=$link.mode}
+    }
     else {
         $key=$Step.key.Substring(0,$Step.key.LastIndexOf('.'));$obj=@($Spec.objects|Where-Object key -CEQ $key)[0]
         $pose=[ordered]@{reference=$obj.pose.reference;translation=$obj.pose.translation;rotation=$obj.pose.rotation}
@@ -475,13 +569,19 @@ function Test-RsStationBuild {
     $context=@{stationId=$result.stationId;stationFile=$result.stationFile;libraryModels=@($build.spec.objects|Where-Object kind -CEQ 'robot'|ForEach-Object {$_.model})}
     $status=Assert-RsBuildHost $context $TokenPath -ReadOnly
     if($status.stationDirty){throw 'Saved build is now dirty'}
+    if($build.spec.Contains('attachments')){Assert-RsBuildAttachmentCapability $status}
     $objects=Read-RsBuildObjects $build.spec $result $result.bindings $TokenPath -Complete
+    if($build.spec.Contains('attachments')){$attachments=Read-RsBuildAttachments $build.spec $context $result.bindings $result.attachmentBindings $TokenPath -Complete}
     $hash=Get-RsBuildSavedHash $result.stationFile
     if($hash -cne $result.savedSha256){throw 'Saved station bytes changed since build'}
     $status=Assert-RsBuildHost $context $TokenPath -ReadOnly
     if($status.stationDirty){throw 'Station changed during verification'}
     $verification=[ordered]@{stationId=$result.stationId;stationFile=$result.stationFile;savedSha256=$hash;verified=$true;objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);readOnly=$true;jobLookups=0;reopenedVerified=$false}
     if($build.manifest.version -eq 2){$verification.catalogSha256=$build.manifest.catalogSha256}
+    if($build.spec.Contains('attachments')){
+        $verification.attachmentBindings=$result.attachmentBindings;$verification.attachments=$attachments
+        $verification.attachmentVerificationPolicy=Get-RsBuildAttachmentPolicy
+    }
     return [pscustomobject]$verification
 }
 
@@ -501,7 +601,7 @@ function Invoke-RsStationBuild {
         Assert-RsBuildAssets $spec $CadDirectory $TokenPath
         $context=@{stationId=$null;stationFile=$null;libraryModels=@()}
         if($spec.station.mode -ceq 'existing-empty'){$context.stationId=$spec.station.stationId;$context.stationFile=$spec.station.expectedStationFile}
-        $bindings=[ordered]@{};$ready=[ordered]@{}
+        $bindings=[ordered]@{};$ready=[ordered]@{};$attachmentBindings=[ordered]@{}
         foreach($step in $build.manifest.steps){
             $intentPath=Join-Path $directory ($step.requestId+'.intent.json')
             $body=Get-RsBuildBody $step $spec $context $bindings
@@ -517,6 +617,7 @@ function Invoke-RsStationBuild {
                 $empty=($step.key -ceq 'station.save-as' -and $spec.station.mode -ceq 'existing-empty')
                 Assert-RsBuildHost $context $TokenPath -Empty:$empty|Out-Null
                 if($ready.Count){Read-RsBuildObjects $spec $context $ready $TokenPath -Complete:($step.key -ceq 'station.save')|Out-Null}
+                if($context.stationId){Read-RsBuildAttachments $spec $context $bindings $attachmentBindings $TokenPath -Complete:($step.key -ceq 'station.save')|Out-Null}
                 if(!(Test-Path -LiteralPath $intentPath)){New-RsApiIntent -Directory $directory -Route $step.route -Json $body -RequestId $step.requestId|Out-Null}
                 $receipt=Invoke-RsApiIntent -IntentPath $intentPath -TokenPath $TokenPath -TimeoutSec $TimeoutSec
             }
@@ -528,6 +629,15 @@ function Invoke-RsStationBuild {
                 $context.stationFile=$result.stationFile
             } elseif($step.key -ceq 'station.save'){
                 if($result.stationId -ne $context.stationId -or $result.stationFile -ine $context.stationFile -or !$result.saved -or $result.stationDirty){throw 'Unexpected save result'}
+            } elseif($step.route -ceq '/api/attachments'){
+                $key=$step.key.Split('.')[1];$link=@($spec.attachments|Where-Object key -CEQ $key)[0]
+                $guid=[guid]::Empty
+                if($result.stationId -ne $context.stationId -or $result.stationFile -ine $context.stationFile -or
+                    $result.operation -cne 'attach' -or $result.mode -cne 'keepWorld' -or
+                    $result.parentId -ne $bindings[$link.parent] -or $result.childId -ne $bindings[$link.child] -or
+                    ![guid]::TryParse($result.attachmentId,[ref]$guid) -or $result.attachmentId -in @($attachmentBindings.Values) -or
+                    $result.attachmentId -in @($bindings.Values)){throw 'Invalid attachment result/binding'}
+                $attachmentBindings[$key]=$result.attachmentId
             } else {
                 $key=$step.key.Substring(0,$step.key.LastIndexOf('.'))
                 if($result.stationId -ne $context.stationId){throw 'Result station changed'}
@@ -545,12 +655,17 @@ function Invoke-RsStationBuild {
         }
         Assert-RsBuildHost $context $TokenPath|Out-Null
         $objects=Read-RsBuildObjects $spec $context $bindings $TokenPath -Complete
+        if($spec.Contains('attachments')){$attachments=Read-RsBuildAttachments $spec $context $bindings $attachmentBindings $TokenPath -Complete}
         $status=Assert-RsBuildHost $context $TokenPath
         if($status.stationDirty){throw 'Build did not finish clean'}
         $hash=Get-RsBuildSavedHash $context.stationFile
         $final=[ordered]@{version=1;buildSha256=$build.hash;name=$spec.name;stationId=$context.stationId;stationFile=$context.stationFile;bindings=$bindings;
             objects=$objects;verificationPolicy=(Get-RsBuildVerificationPolicy);savedSha256=$hash;saved=$true;verified=$true;controllerCount=0;motionStarted=$false;collisionChecked=$false;reopenedVerified=$false;completedUtc=[DateTimeOffset]::UtcNow}
         if($build.manifest.version -eq 2){$final.catalogSha256=$build.manifest.catalogSha256}
+        if($spec.Contains('attachments')){
+            $final.attachmentBindings=$attachmentBindings;$final.attachments=$attachments
+            $final.attachmentVerificationPolicy=Get-RsBuildAttachmentPolicy
+        }
         Write-RsBuildJson (Join-Path $directory 'result.json') $final
         return [pscustomobject]$final
     } finally {$lock.Dispose();Write-Progress -Activity 'Station build' -Completed}

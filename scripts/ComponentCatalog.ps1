@@ -89,7 +89,7 @@ function ConvertTo-RsCatalogCanonicalValue($Value) {
 
 function ConvertTo-RsCatalogSpecification([string]$SourceJson,[string]$CatalogJson) {
     $source=ConvertFrom-RsStrictJson $SourceJson
-    Assert-RsBuildFields $source @('version','name','units','station','objects')
+    Assert-RsBuildFields $source @('version','name','units','station','objects') @('attachments')
     if($source.version -isnot [long] -or $source.version -ne 2){throw 'Expected specification version 2 for components'}
     if($source.objects -isnot [array] -or $source.objects.Count -lt 1 -or $source.objects.Count -gt 64){throw 'Expected 1-64 instances'}
     $catalog=Read-RsComponentCatalog $CatalogJson
@@ -144,6 +144,13 @@ function ConvertTo-RsCatalogSpecification([string]$SourceJson,[string]$CatalogJs
         $worlds.Add($object.key,$world)
         if($object.kind -ceq 'frame'){$frames.Add($object.key,$object)}
         if($null -ne $entry){$instances.Add($object.key,$entry)}
+    }
+    if($source.Contains('attachments')){
+        # Validate links only after every component is expanded. Do not insert
+        # a field in old catalogs/plans: their retained canonical JSON is exact.
+        $expanded.attachments=$source.attachments
+        $json=(ConvertTo-RsCatalogCanonicalValue $expanded)|ConvertTo-Json -Depth 30 -Compress
+        Read-RsBuildSpecification $json|Out-Null
     }
     return $json
 }
