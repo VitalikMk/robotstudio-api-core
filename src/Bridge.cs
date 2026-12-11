@@ -163,7 +163,8 @@ public static partial class Bridge
             else if (item.Route == "/api/status")
                 item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
-                    assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, staticAttachmentVersion = 1, primitiveInspectionVersion = 0,
+                    assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, staticAttachmentVersion = 1,
+                    controllerProvisioningVersion = 0, controllerProvisioningState = "UnavailableNoSupportedSystemCreation", primitiveInspectionVersion = 0,
                     primitiveInspectionState = "DisabledPendingReadOnlyValidation", stationOpenPathScope = "LocalAbsoluteRsstn",
                     journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });
             else if (item.Route == "/api/simulation")
@@ -175,6 +176,8 @@ public static partial class Bridge
                 var controllers = station.VirtualControllers.Select(controller => new
                 {
                     controllerId = controller.UniqueId.ToString(),
+                    systemId = controller.SystemId,
+                    systemPath = controller.SystemPath,
                     name = controller.Name,
                     systemState = controller.SystemState.ToString(),
                     mappingState = controller.MappingState.ToString(),

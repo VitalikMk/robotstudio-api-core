@@ -6,6 +6,30 @@ All routes retain localhost token, host/origin restrictions and UI-thread dispat
 There is no physical controller discovery, mastership, controller write, program
 load, synchronization, motor command or motion in these operations.
 
+## GET /api/controllers
+
+Returns 200 with `{stationId,controllers}` for the active station. Each controller
+entry contains `controllerId`, `systemId`, `systemPath`, `name`, `systemState`,
+`mappingState` and `mechanicalUnits`. Each mechanical unit contains `name` and
+nullable `objectId`, the linked station mechanism ID. Controller and mechanism
+object IDs are scoped to the station. `systemId` is the SDK's raw system GUID
+string, while `systemPath` is its raw system-directory path. These two fields
+were added after the initial inventory contract; strict response decoders need
+to allow them. No path normalization or file traversal is performed. Consumers
+must treat null, empty or invalid identity values as unknown, never invent a
+system ID from `controllerId` or infer independence from a station copy.
+
+Only existing station wrappers are enumerated, in complete SDK collection order
+without pagination or filters. This read uses the RobotStudio station SDK and
+does not connect via PC SDK, construct/register a wrapper or start a controller.
+Enum names are raw SDK values; clients must allow unknown future names.
+`systemState` and `mappingState` do not establish RAPID execution or motor state.
+An empty list describes this station only. No active station returns 409;
+unsupported methods return 405; existing authentication/queue errors apply,
+unexpected read failure returns 500 and timeout returns 503. Reads are sequential
+observations, not a cross-route snapshot. Provisioning capability is separately
+reported by [status](controller-provisioning.md#discovery-before-planning-a-build).
+
 ## GET /api/controllers/state
 
 Returns 200 with `{stationId,controllers}` for the active station. Each entry has
@@ -28,7 +52,8 @@ there are no other controllers or projects on the computer.
 states (including stops/faults). Reads are sequential observations, not an atomic
 snapshot or an interlock. `timestampUtc` is the response observation time, not a
 controller event time. No cached fallback is used. Simulator Ready is independent
-of RAPID Stopped and motor state. Existing `/api/controllers` responses are unchanged.
+of RAPID Stopped and motor state. `/api/controllers` provides the separate station
+inventory described above.
 No active station returns 409. Unsupported method returns 405. Existing auth and
 queue errors apply. Unexpected failures return 500; timeout returns 503.
 
@@ -102,7 +127,7 @@ Instructions use that tool's RAPID name. GET path instruction arguments expose
 the actual Tool argument. Workobject resolution uses the public GetWObjArgument
 SDK method. Other [path semantics](paths.md) remain unchanged. Clients that reject
 unknown response fields must account for the new tool representations; existing
-controller inventory and target representations are unchanged.
+target representations are unchanged.
 
 Public references: [tooldata/TCP example](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Rapid/RsToolDataExample.html),
 [flange attachment](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Mechanism.html),
