@@ -54,8 +54,28 @@ SDK. The installation also contains `RobInstallManagerAPI.dll` and Installation
 Manager Python services. These are implementation artifacts, not established
 external provisioning contracts. They were not invoked or added as dependencies.
 No controller system was created, copied, registered or started during this work.
-The new status/inventory fields require separate native read-only acceptance;
-earlier station-builder acceptance does not cover them.
+Earlier station-builder acceptance does not cover these status/inventory fields.
+
+## Native acceptance scope
+
+The December 11 independent report for `7a7a54e` passed the empty-host branch:
+the loaded development DLL version/hash were verified, status exposed the exact
+provisioning version/state above, and two controller-inventory GETs returned 409
+with `No active station`. Projects stayed empty, station identity/file/dirty
+stayed null and simulation stayed Init/time=0. No POST or controller operation
+was issued. The previous saved builder station retained its file hash across
+the tester's single deployment restart. This is historical reported evidence,
+not an observation of the current host.
+
+An active controller-free station on the new DLL was NOT RUN; that baseline was
+observed only on the previous `2915b38` DLL. Nonempty `systemId`/`systemPath`, their
+agreement with controller identity, preservation of existing inventory fields
+and native getter side effects remain NOT RUN. The empty-host success does not
+exercise either getter or establish their read-only behavior on an existing VC.
+Provisioning, independent systems, RobotWare compatibility, VC registration,
+startup/mapping and simulation remain unvalidated. The full report and preserved
+evidence are outside the repository in `test_core_api`, starting with
+`report-controller-discovery-independent-2026-12-11-7a7a54e.md`.
 
 ## Implementation prerequisites
 
