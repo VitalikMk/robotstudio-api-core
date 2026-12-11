@@ -23,8 +23,8 @@ component catalogs and placement relative to named local anchors, expanded into
 the same operations before execution. See the [component catalog guide](component-catalog.md)
 and `docs/examples/catalog-station.json`. Existing version-1 plans remain unchanged.
 Both specification versions optionally declare static Part attachments, described
-below. Their builder orchestration still requires independent native acceptance;
-the underlying API operations passed the limited scenario recorded in [objects](objects.md).
+below. Version-2 builder orchestration passed the limited native scenario recorded
+below; the underlying API operations have separate acceptance in [objects](objects.md).
 
 ## One command
 
@@ -223,6 +223,25 @@ without the optional field retain their previous steps, request JSON and result
 shape; no attachment GET or new capability is required for them. Existing plan files
 are not migrated or rewritten. Older clients reject the new field during strict
 parsing; use the updated builder for attachment specifications.
+
+Independent native acceptance of `2915b38` on December 11, 2026 passed a version-2
+catalog/anchor build with four box Parts and two keepWorld links. All nine fixed
+steps ran once; object/link IDs, dimensions, poses and offsets matched independent
+GET checks. Completed repeat and VerifyOnly remained read-only with no new attempts.
+The saved hash and bindings persisted after closing the clean host and launching
+RobotStudio with the exact station file as its command-line argument. VerifyOnly
+and repeated clean GET sequences passed after that host CLI reopen. This did not
+exercise UI File Open, HTTP station/open or initializeHost.
+
+The final report `report-builder-attachments-independent-2026-12-11-2915b38-final.md`
+and original evidence remain outside the repository in `test_core_api`; the final
+report supersedes the earlier blocked conclusion without replacing that artifact.
+CLI startup emitted an AgX diagnostic about missing `cfg/settings.cfg`. Its cause
+and physics-simulator impact were not investigated; static verification passed.
+Native version-1 attachment builds, interrupted-step recovery and negative builder
+cases were not run in this acceptance; their existing checks remain offline mocks.
+No controller, physics, collision, IK or motion acceptance is implied. The reported
+final application state is historical and must be inspected afresh before live work.
 
 ### Object verification
 

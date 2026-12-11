@@ -230,7 +230,9 @@ repository in `test_core_api` with its original evidence.
 This does not establish native coverage for foreign bindings, large graphs,
 flange/robot attachments or imported CAD attachment endpoints. The
 [station builder](station-builder.md#static-part-attachments) now orchestrates
-keepWorld links; that integration still needs independent native acceptance.
+keepWorld links. Its version-2 box-Part catalog scenario passed separate native
+acceptance on `2915b38`, including VerifyOnly after host CLI reopen; see the linked
+scope and startup diagnostic. This does not expand the endpoint coverage above.
 `GET /api/status.staticAttachmentVersion:1` advertises the capability used by
 its preflight; the 43d73a0 DLL predates this additional status field.
 Primitive inspection remains disabled, and cold-opening

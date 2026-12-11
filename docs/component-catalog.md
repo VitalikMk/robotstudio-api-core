@@ -186,9 +186,10 @@ After opening the saved rsstn through the normal host workflow:
 Completed `VerifyOnly` runs do not need the external catalog, source specification,
 or CAD. Verification uses the retained snapshot, GUIDs, and actual GET responses;
 it sends no POST and does not look up old jobs. Manual reopening is recorded
-separately, as before. This stage does not add persistent relationships, VCs,
-programs, synchronization, motion, or collision checking. Live version 2 acceptance
-is separate from offline tests.
+separately, as before. Anchor placement alone creates no persistent relationship;
+the optional attachments field explicitly adds keepWorld links. No VCs, programs,
+synchronization, motion or collision checking are added. Live acceptance is
+separate from offline tests.
 
 ## Independent acceptance on December 8, 2026
 
@@ -207,3 +208,9 @@ properties. A separate v1 main build remained incomplete at SupportA: its AABB
 inward deviation of 1.51922% of the radius exceeded the former 1% policy. The new
 CAD criterion requires separate deployment and live verification. Catalog
 acceptance does not establish that this still-unverified feature works.
+
+On December 11, `2915b38` additionally passed an independent version-2 build using
+four catalog box instances, an anchor-derived pose and two keepWorld attachments,
+including read-only repeat/VerifyOnly and persistence after host CLI reopen.
+See [builder attachment acceptance](station-builder.md#static-part-attachments)
+for the exact scope, unrun cases and the unresolved AgX startup diagnostic.
