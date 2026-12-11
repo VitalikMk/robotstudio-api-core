@@ -34,6 +34,12 @@ another POST. A missing job/503/transport error is not proof of nonexecution;
 the client preserves the intent and throws. Admission errors such as 400/409
 also throw without changing IDs. The server remains the schema authority.
 
+Each explicit invocation sends one POST, even if an attempt file already exists.
+Invoke-RsApiIntent is not a read-only resume operation: use Receive-RsApiJob after
+an earlier send, timeout, failure or uncertain outcome. Same-ID server replay does
+not make repeated submission the recovery procedure. The station builder applies
+its own attempt-file check and uses Receive-RsApiJob for previously attempted steps.
+
 Receive-RsApiJob never sends POST. Terminal failed/uncertain jobs trigger a
 best-effort GET jobs/id/state with that ID; stateAvailable=false records that the
 observation could not be obtained. Each terminal receipt is written to a new file

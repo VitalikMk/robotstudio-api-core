@@ -133,7 +133,7 @@ Explicit save completed with a clean station; the original station hash was unch
 Imported-Part Undo, nested parent transforms and appearance after reopening were
 not checked in this pass. Cold SDK open is a separate known lifecycle limitation.
 
-## Static Part attachments (native acceptance pending)
+## Static Part attachments
 
 `GET /api/attachments` returns `{stationId,stationFile,units,attachments,timestampUtc}`.
 Each entry contains `attachmentId`, nullable `parentId`/`childId`, `apiManaged`, and
@@ -215,10 +215,24 @@ IDs retain their exact fingerprints; the new field is never inserted into old in
 
 This source change passed a Release build and the focused offline
 `dotnet run --project ./tests/RobotStudioApiCore.Tests.csproj -- --object-operations`
-group. Native attach/mount/follow/detach, GET clean-state behavior and save/reopen
-persistence still require independent acceptance. The station specification/builder
-does not yet orchestrate these links; use retained individual API intents for now.
-Primitive inspection remains disabled, and cold-opening acceptance is separate.
+group. Independent native acceptance of commit `43d73a0` passed on December 11,
+2026, on one RobotStudio installation, using four new box Parts in a controller-free
+test station. The ten-point scenario covered keepWorld and mount, a two-link
+chain following translation/rotation, cycle/second-parent/placement guards, actual
+HTTP replay and conflicting-ID rejection, ordinary host save/reopen with retained
+IDs/markers/offsets, working links after reopen and detachment of both mounted and
+keepWorld links while preserving current World poses. Repeated GET sequences
+after save/reopen remained clean.
+No API defect was reported in this scenario. The independent report is
+`report-static-attachments-independent-2026-12-09-43d73a0.md`, retained outside the
+repository in `test_core_api` with its original evidence.
+
+This does not establish native coverage for foreign bindings, large graphs,
+flange/robot attachments or imported CAD attachment endpoints. The station
+specification/builder does not yet orchestrate these links; use retained individual
+API intents for now. Primitive inspection remains disabled, and cold-opening
+acceptance is separate. The reported final host state is historical, not a fresh
+observation of the running application.
 
 SDK references: [Part.Attach/Detach](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Part.html),
 [persistent Attachment and Offset](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Attachment.html).
