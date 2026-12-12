@@ -49,6 +49,7 @@ public static partial class Bridge
                 station.GraphicComponents.Add(part);
                 MutationStage("place-cad-part", true);
                 part.Transform.GlobalMatrix = new Matrix4(new Vector3(request.Translation), new Vector3(request.Rotation));
+                MarkPartCreation(station, part);
                 MutationStage("verify-cad-part");
                 if (!part.HasGeometry || !station.GraphicComponents.Contains(part))
                     throw new InvalidOperationException("Imported geometry is not present at station root");

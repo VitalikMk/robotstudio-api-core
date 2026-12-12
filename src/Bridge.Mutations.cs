@@ -129,6 +129,7 @@ public static partial class Bridge
                     "/api/controllers/add-existing" => AddPreparedController(station, scene.PreparedController!),
                     "/api/attachments" or "/api/attachments/detach" => ChangeStaticAttachment(station, request.Route, scene.Attachment!),
                     "/api/objects/place" => PlaceObject(station, scene.Placement!),
+                    "/api/objects/delete" => DeleteCreatedPart(station, scene.Deletion!),
                     "/api/targets/reachability" => await CheckReachability(station, scene.Reachability!),
                     "/api/parts/import-cad" => await ImportCad(station, scene.Cad!),
                     "/api/parts/primitive" => CreatePrimitive(station, scene.Primitive!),

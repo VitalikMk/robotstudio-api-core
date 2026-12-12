@@ -77,6 +77,78 @@ Auth/Host/Origin checks and the bounded serialized UI queue are unchanged.
 No read is admitted as a persistent job. Reads may fail/queue behind native work;
 manual edits and simulator motion can change the next snapshot.
 
+## Part provenance and guarded deletion
+
+Source implementation, **pending independent native acceptance**. Status exposes
+`partDeletionVersion:1`. Newly executed `/api/parts/box`, `/api/parts/primitive`
+and `/api/parts/import-cad` creations write Part attributes within their existing
+Undo step. Inputs, creation results and old job replay remain unchanged. Markers
+are not added to historical Parts or adopted from the session registry. Tools,
+grippers, frames, robots and manually created Parts are not marked by this feature.
+The [SDK attribute contract](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.ProjectObject.html)
+supports persistence on model objects; persistence/read-only behavior for these
+specific markers still requires native save/reopen acceptance.
+
+`GET /api/objects/{id}` adds nullable `provenance`. A matching Part marker returns
+`{version:1,creationRequestId,creationRoute}`; absent/unknown/malformed markers,
+different stored station/object IDs and non-Parts return null. Read uses attributes,
+not CAD Body getters or the session registry. Strict response decoders need to
+allow the additive field. Provenance describes origin, not current shape/pose,
+successful creation, deletion eligibility or exclusive ownership of copied IDs.
+
+Marker keys are `RobotStudioApiCore.PartCreation.` followed by `Schema` (string
+`1`), `StationId`, `ObjectId`, `RequestId` and `Route`. Station/object GUIDs must
+match the current objects; the request ID must be lowercase UUID N and the route
+one of the three creators above. Copying attributes to a different object does
+not confer eligibility. Station copies can preserve both IDs and markers; verify
+the exact current file. These user-editable attributes are not a security boundary
+against the station owner. GET does not repair or backfill invalid metadata.
+
+`POST /api/objects/delete` uses [protocol-2 jobs](jobs.md) and a new retained
+header request ID distinct from the original creation ID. All body fields are
+required:
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","objectId":"<Part GUID>","creationRequestId":"<original creation job UUID N>"}
+```
+
+Station/file strings are nonempty, at most 128/1024 characters; file is not null.
+objectId is a nonzero GUID; creationRequestId is exactly 32 lowercase hex
+characters in UUID N form. Unknown/duplicate fields, nulls and cascade/force
+options are rejected. Normal JSON/media-type/body-size/auth/queue rules apply.
+Parse failures return 400 before admission; state/ownership conflicts become
+failed jobs with outcomeUncertain=false when rejected before mutation.
+
+Requires the same active nonloading writable unprotected station ID/file,
+inactive simulator, time=0, no controllers or transient objects. The exact Part
+must be permanent geometry at station root, nonlibrary, with matching provenance.
+The original creation job must still exist, be done without uncertainty, match
+the recorded creator route and identify this same station and Part in its result.
+Missing, failed, uncertain or foreign creation evidence is rejected, including
+after reopening or moving a station to another journal environment.
+
+The Part must have no child model objects or incoming/outgoing attachments.
+Explicitly detach its own links first. Unrelated API static Part attachments
+are allowed within the existing 64-link forest contract. Foreign attachments,
+SmartComponents, physics constraints and collision sets are rejected. There is
+no chain deletion, orphan cleanup or geometry-definition deletion call.
+
+One Undo step removes only the selected root component through public collection
+Remove. Before completion, remaining model IDs/parents, transformable object poses, static
+link identities/endpoints/offsets and linked Part poses must remain unchanged
+(existing 1e-7 matrix tolerance). SDK/verification failure attempts rollback and
+remains uncertain even if rollback appears successful. Inspect the same job/state
+and actual inventory; never use a new ID to retry or clean up uncertain work.
+
+Done result: `{stationId,stationFile,objectId,creationRequestId,operation:delete,
+deleted:true,saved:false}`. Save separately. Missing objects fail new deletion
+requests; successful same-ID replay returns the retained result without another
+lookup/removal. Undo does not reset IDs or jobs. Original creation jobs, builder
+plans/results, CAD input files and journals are not rewritten or deleted. A saved
+builder result can consequently fail VerifyOnly after intentional removal; no
+automatic recreation/reconciliation is introduced. Existing `/api/parts/move`
+and `/api/parts/delete` keep their session-only contracts.
+
 # One-time placement
 
 `POST /api/objects/place` uses [protocol 2](jobs.md), including a header request ID,

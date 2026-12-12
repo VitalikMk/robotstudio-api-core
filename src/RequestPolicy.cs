@@ -15,6 +15,7 @@ internal static class RequestPolicy
         if (route == "/api/attachments") return method is "GET" or "POST" ? 200 : 405;
         if (route == "/api/attachments/detach") return method == "POST" ? 200 : 405;
         if (route is "/api/objects/place" or "/api/targets/reachability") return method == "POST" ? 200 : 405;
+        if (route == "/api/objects/delete") return method == "POST" ? 200 : 405;
         if (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/grippers" or "/api/workobjects" or "/api/frames") return method is "GET" or "POST" ? 200 : 405;
         if (route is "/api/parts/primitive" or "/api/parts/import-cad") return method == "POST" ? 200 : 405;
         if (route == "/api/station/save") return method == "POST" ? 200 : 405;

@@ -68,5 +68,7 @@ of no virtual controllers or attachments. New primitives enter the same session
 eligibility registry, but move/delete still apply those restrictions and lose
 eligibility after add-in restart. This route does not relax editing of existing
 objects or add a generic deletion surface.
+Newly executed creations also retain [Part provenance](objects.md#part-provenance-and-guarded-deletion)
+for the separate guarded `/api/objects/delete` route, pending native acceptance.
 
 Public SDK reference: [Body solid creation methods](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.Body.html).

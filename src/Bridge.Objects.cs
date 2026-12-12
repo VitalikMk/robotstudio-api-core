@@ -24,6 +24,7 @@ public static partial class Bridge
             pose = transform == null ? null : new {
                 local = CoordinateSnapshot(transform.Matrix, obj is RsTarget ? "workobject" : "parent"), world = CoordinateSnapshot(transform.GlobalMatrix, "world") },
             hasGeometry = (obj as Part)?.HasGeometry,
+            provenance = obj is Part ownedPart ? PartProvenanceSnapshot(station, ownedPart) : null,
             bounds = obj is Part part ? new { local = ReadPartBounds(part, false), world = ReadPartBounds(part, true) } : null,
             // The 01c6502 live inspection observed a clean -> dirty transition
             // during GET. Do not invoke lazy CAD property getters until isolated.

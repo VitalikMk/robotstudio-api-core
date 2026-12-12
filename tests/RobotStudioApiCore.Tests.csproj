@@ -29,4 +29,5 @@
   <ItemGroup><Compile Include="..\src\ModelOperationRequest.cs" Link="ModelOperationRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\PreparedControllerRequest.cs" Link="PreparedControllerRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\PreparedControllerFile.cs" Link="PreparedControllerFile.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\PartProvenance.cs" Link="PartProvenance.cs" /></ItemGroup>
 </Project>

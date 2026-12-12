@@ -35,6 +35,7 @@ public static partial class Bridge
             MutationStage("add-primitive-body", true);
             part.Bodies.Add(body);
             part.Transform.GlobalMatrix = new Matrix4(new Vector3(request.Translation), new Vector3(request.Rotation));
+            MarkPartCreation(station, part);
             MutationStage("verify-primitive");
             if (!part.HasGeometry) throw new InvalidOperationException("Primitive geometry was not created");
             var response = new { stationId = station.UniqueId, objectId = part.UniqueId, name = part.Name,

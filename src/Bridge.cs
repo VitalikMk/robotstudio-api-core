@@ -166,6 +166,7 @@ public static partial class Bridge
                     assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, staticAttachmentVersion = 1,
                     controllerProvisioningVersion = 0, controllerProvisioningState = "UnavailableNoSupportedSystemCreation", primitiveInspectionVersion = 0,
                     controllerRegistrationVersion = 1, controllerRegistrationState = "ExistingRw6ReferencePendingNativeAcceptance",
+                    partDeletionVersion = 1,
                     primitiveInspectionState = "DisabledPendingReadOnlyValidation", stationOpenPathScope = "LocalAbsoluteRsstn",
                     journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });
             else if (item.Route == "/api/simulation")
@@ -388,6 +389,7 @@ public static partial class Bridge
                 station.GraphicComponents.Add(part);
                 var s = request.Size!;
                 part.Bodies.Add(Body.CreateSolidBox(Matrix4.Identity, new Vector3(s[0], s[1], s[2])));
+                MarkPartCreation(station, part);
             }
             if (route != "/api/parts/delete")
             {

@@ -87,6 +87,8 @@ and `saved:false`. Bounds must be finite, ordered, nonempty along at least one
 axis, and within +/-10000 metres. Bounds do not prove solid validity, collision
 clearance or reachability. Imported parts are not added to the session box-edit
 registry, so `/api/parts/move` and `/api/parts/delete` cannot edit them.
+Newly executed imports now retain [Part creation provenance](objects.md#part-provenance-and-guarded-deletion)
+for the separate guarded `/api/objects/delete` route; native acceptance is pending.
 
 Precondition/file-policy failures are admitted jobs with `failed` and
 `outcomeUncertain:false`. Any failure after the import checkpoint is conservatively

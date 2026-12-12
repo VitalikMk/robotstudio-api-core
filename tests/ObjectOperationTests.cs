@@ -99,7 +99,51 @@ internal static class ObjectOperationTests
             catch (ArgumentException) { continue; }
             throw new Exception("Invalid static attachment graph accepted");
         }
-        Console.WriteLine("Passed object routing/auth, placement/reachability, static attachment schemas and bounded forest/subtree checks. Native attachment behavior is not exercised.");
+        var deletion = """{"stationId":"s","expectedStationFile":"C:\\test\\a.rsstn","objectId":"ID","creationRequestId":"CREATION"}"""
+            .Replace("ID", d).Replace("CREATION", id);
+        var deleted = MutationRequest.Parse("/api/objects/delete", deletion, childId.Replace("-", "")).Scene!.Deletion!;
+        if (deleted.CreationRequestId != id || deleted.ObjectId != a) throw new Exception("Part deletion lost its creation identity");
+        foreach (var invalid in new[] { "{}", "[]", deletion.Replace(d, Guid.Empty.ToString()), deletion.Replace(id, id.ToUpperInvariant()),
+            deletion.Replace("\"stationId\":", "\"stationId\":\"other\",\"stationId\":"),
+            deletion.Replace("\"stationId\":\"s\"", "\"stationId\":\"s\",\"cascade\":true"),
+            deletion.Replace("\"creationRequestId\":\"" + id + "\"", "\"creationRequestId\":null"),
+            deletion.Replace("\"creationRequestId\":\"" + id + "\"", "\"creationRequestId\":\"" + d + "\""),
+            deletion.Replace("\"expectedStationFile\":\"C:\\\\test\\\\a.rsstn\"", "\"expectedStationFile\":null"),
+            deletion.Replace(",\"creationRequestId\":\"" + id + "\"", "") })
+            Reject(() => MutationRequest.Parse("/api/objects/delete", invalid, id));
+        Reject(() => MutationRequest.Parse("/api/objects/delete", deletion, null));
+        foreach (var (method, origin, supplied, expected) in new[] {
+            ("POST", (string?)null, "t", 200), ("GET", null, "t", 405), ("DELETE", null, "t", 405),
+            ("POST", "http://example.test", "t", 403), ("POST", null, "bad", 401) })
+            if (RequestPolicy.Check(method, "/api/objects/delete", "127.0.0.1:8766", origin, supplied, "t") != expected)
+                throw new Exception("Part deletion method/auth policy failed");
+
+        var sourceStation = Guid.NewGuid().ToString("B");
+        foreach (var route in new[] { "/api/parts/box", "/api/parts/primitive", "/api/parts/import-cad" })
+            if (PartProvenance.Read("1", sourceStation, d, id, route, sourceStation.ToUpperInvariant(), a) is not { CreationRequestId: var creator } || creator != id)
+                throw new Exception("Supported creation provenance rejected");
+        (string? Schema, string Station, string Object, string Request, string Route)[] badMarkers = [
+            (null, sourceStation, d, id, "/api/parts/box"),
+            ("2", sourceStation, d, id, "/api/parts/box"), ("1", Guid.NewGuid().ToString(), d, id, "/api/parts/box"),
+            ("1", sourceStation, childId, id, "/api/parts/box"), ("1", sourceStation, "invalid", id, "/api/parts/box"),
+            ("1", sourceStation, d, id.ToUpperInvariant(), "/api/parts/box"), ("1", sourceStation, d, d, "/api/parts/box"),
+            ("1", sourceStation, d, id, "/api/tools"), ("1", sourceStation, d, id, "manual") ];
+        foreach (var marker in badMarkers)
+            if (PartProvenance.Read(marker.Schema, marker.Station, marker.Object, marker.Request, marker.Route, sourceStation, a) != null)
+                throw new Exception("Foreign, copied or malformed Part provenance accepted");
+        var validProvenance = new PartProvenance(id, "/api/parts/box");
+        var creatorJob = new JobSnapshot(id, "done", new { stationId = sourceStation, objectId = d }, null, false, "/api/parts/box");
+        if (!validProvenance.MatchesCompletedCreation(creatorJob, sourceStation, a) ||
+            !validProvenance.MatchesCompletedCreation(creatorJob with { Result = JsonSerializer.SerializeToElement(creatorJob.Result) }, sourceStation, a))
+            throw new Exception("Original or deserialized completed creation evidence rejected");
+        foreach (var invalid in new JobSnapshot?[] { null, creatorJob with { Status = "failed" }, creatorJob with { Status = "running" },
+            creatorJob with { OutcomeUncertain = true }, creatorJob with { JobId = childId.Replace("-", "") },
+            creatorJob with { Route = "/api/tools" }, creatorJob with { Result = null }, creatorJob with { Result = "not-a-result" },
+            creatorJob with { Result = new { stationId = Guid.NewGuid(), objectId = d } },
+            creatorJob with { Result = new { stationId = sourceStation, objectId = childId } } })
+            if (validProvenance.MatchesCompletedCreation(invalid, sourceStation, a))
+                throw new Exception("Missing, failed, uncertain or foreign creation evidence accepted for deletion");
+        Console.WriteLine("Passed object routing/auth, placement/reachability, static attachment schemas/forests, Part deletion schema and provenance identity checks. Native SDK behavior is not exercised.");
     }
     private static void Reject(Action action)
     {
