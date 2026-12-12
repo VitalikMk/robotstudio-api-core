@@ -126,6 +126,7 @@ public static partial class Bridge
                 var station = Station.ActiveStation ?? throw new SceneConflictException("No active station");
                 var scene = request.Scene ?? throw new InvalidOperationException("Missing validated request");
                 result = request.Route switch {
+                    "/api/controllers/add-existing" => AddPreparedController(station, scene.PreparedController!),
                     "/api/attachments" or "/api/attachments/detach" => ChangeStaticAttachment(station, request.Route, scene.Attachment!),
                     "/api/objects/place" => PlaceObject(station, scene.Placement!),
                     "/api/targets/reachability" => await CheckReachability(station, scene.Reachability!),

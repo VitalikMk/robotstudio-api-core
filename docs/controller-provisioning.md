@@ -26,9 +26,10 @@ controller system. The state describes this implementation's capability gap,
 not an ABB-wide impossibility or a missing RobotWare package. An older add-in
 that omits these fields has unknown provisioning capability; clients must not
 interpret absence as support. Neither installing RobotWare nor opening a station
-changes this capability. There is no controller-creation or add-existing-system
-POST route, and the station builder does not create, copy, register or start VC
-systems. Clients must stop a plan requiring independent provisioning before any
+changes this capability. There is no controller-creation POST route. The separate
+registration operation below references a prepared system. The station builder
+does not create, copy, register or start VC systems. Clients must stop a plan
+requiring independent provisioning before any
 build POST, retaining that unmet prerequisite for the caller.
 
 `GET /api/library/robotware` lists installed package candidates, not compatibility
@@ -46,6 +47,82 @@ must be investigated before any clone or startup. Different values alone also do
 not prove independence: system dependencies, copying semantics and final native
 identity still need verification. No directory-copy workaround is implemented.
 
+## POST /api/controllers/add-existing
+
+Experimental source implementation, **pending native acceptance**. Registers one
+station wrapper referencing a trusted existing RobotWare 6 system, using public
+`VirtualController(systemPath)` and `station.VirtualControllers.Add(...)`.
+Status exposes `controllerRegistrationVersion: 1` and
+`controllerRegistrationState: "ExistingRw6ReferencePendingNativeAcceptance"`.
+Provisioning version stays 0; missing registration fields are not support.
+No system creation/copy, startup, mechanism mapping, PC SDK connection, data sync
+or station save is performed. Builder integration is not included.
+
+All fields are required (identity/hash placeholders are synthetic):
+
+```json
+{"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","sourceDirectory":"FixtureA","expectedSystemId":"11111111-2222-3333-4444-555555555555","expectedDescriptorSha256":"<64 hexadecimal characters>"}
+```
+
+The system must already exist under
+`%LOCALAPPDATA%\RobotStudioApiCore\ControllerSystems\<sourceDirectory>`.
+The API never populates this input root. The caller must provide an independently
+prepared, unused system; filesystem inspection cannot establish whether another
+process uses it. Directory copying is not a supported preparation procedure.
+Do not move, copy or repurpose historical tester systems as inputs.
+
+`sourceDirectory` is 1–64 ASCII letters/digits/underscore/hyphen, starting with a
+letter; paths, traversal, device names and protected `ST_Palletizing_80*` names
+are rejected. `expectedSystemId` is a nonzero GUID; the 64 case-insensitive hex
+hash pins exact `RW6system.xml` bytes. Station/file limits are 128/1024 characters;
+file must be a nonempty string. Unknown/duplicate fields, nulls and start/mapping
+options are rejected; normal 1–4096 byte JSON/media-type limits apply.
+
+At execution, the directory, `RW6system.xml`, `system.xml`, `HOME` and `SYSPAR`
+must exist, without links/junctions in their inspected paths. The descriptor is
+at most 1 MiB, parsed with DTD/external resolution disabled, and kept open without
+write/delete sharing through registration. It must have an unnamespaced `system`
+root with matching `id`, a nonempty name up to 64 characters without controls or
+the protected prefix, and exactly one `applications/application` named
+`RobotWare` with a parseable major-6 version. This observed RW6 format is a narrow
+input contract, not certification of bootability, robot compatibility, options,
+dependencies or licensing. RW7/8 and other formats are unsupported. License-key
+files and controller configuration/program contents are not read or returned.
+The entire directory is not hashed/locked; this user-managed input root is not a
+sandbox against its owner or concurrent external changes.
+
+Registration requires exactly one open project: the clean writable active saved
+station matching identity and expected file, scoped to existing API TestStations
+policy. It must contain no VC or transient graphics, with inactive simulator and
+time=0. Existing static Part attachments are allowed and untouched. Conflicting
+preconditions or missing/mismatched inputs fail before wrapper construction.
+
+Use [protocol-2 jobs](jobs.md), retaining exact JSON/header UUID N before POST.
+Admission returns 202. A done result contains `stationId`, `controllerId`, `name`,
+raw `systemId`/`systemPath`, `systemState`, `mappingState`, `declaredSystemId`,
+`declaredRobotWareVersion`, `descriptorSha256`, `identityVerification: "DescriptorOnly"`,
+`registered:true`, `systemCreated:false`, `startupRequested:false`,
+`mappingRequested:false`, `saved:false`, `stationDirty`. The descriptor GUID is
+separate from the SDK identity: an unstarted wrapper can have null/empty systemId,
+no tasks and no mechanical units. Registration verifies empty collections and
+unchanged constructor state/mapping/path, not controller execution/motor state.
+Wrapper attributes record `RobotStudioApiCore.PreparedControllerSchema` (string
+`1`), `RobotStudioApiCore.PreparedSystemId` and
+`RobotStudioApiCore.PreparedDescriptorSha256`. These are unsaved station metadata,
+not evidence of persistence or ownership of the external system.
+
+Construction/registration have separate durable checkpoints. Any failure after
+construction is uncertain; partial state is preserved without Undo/remove/stop
+cleanup (SDK removal can stop a controller). Inspect the same job/state and
+inventory, never retry with a new ID. Successful same-ID replay returns the
+retained job without re-reading files or registering again, even if input changes.
+
+The station is left unsaved. Existing save/copy routes still require verified
+controller execution state and can reject this unstarted wrapper. Do not weaken
+those guards, auto-start to satisfy them or reopen a station with this reference
+without a separately agreed startup/stop scenario. Startup, native identity,
+mapping, persistence/reopen and independent-system verification are later stages.
+
 ## Investigation scope
 
 The December 11 source-only review reconfirmed the documented constructor and
@@ -55,6 +132,13 @@ Manager Python services. These are implementation artifacts, not established
 external provisioning contracts. They were not invoked or added as dependencies.
 No controller system was created, copied, registered or started during this work.
 Earlier station-builder acceptance does not cover these status/inventory fields.
+
+December 12 metadata/IL review of installed `26.3.11844.1` found that the public
+constructor stores the directory and both identity getters read fields. Add
+invokes the host registration service; the inspected chain creates bookkeeping
+and simulation-helper subscriptions without calling StartAsync. Private methods
+were not invoked. Host event subscribers and actual native behavior still need
+acceptance; static analysis alone does not prove registration has no side effects.
 
 ## Native acceptance scope
 

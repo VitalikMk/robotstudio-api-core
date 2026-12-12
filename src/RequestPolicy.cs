@@ -21,6 +21,7 @@ internal static class RequestPolicy
         if (StationLifecycleRequest.IsRoute(route)) return method == "POST" ? 200 : 405;
         if (route == "/api/projects") return method == "GET" ? 200 : 405;
         if (route == "/api/controllers/state") return method == "GET" ? 200 : 405;
+        if (route == "/api/controllers/add-existing") return method == "POST" ? 200 : 405;
         if (method == "GET" && route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/controllers" or "/api/library/robotware") return 200;
         if (method == "GET" && (route == "/api/library/robots" || IsJobRoute(route) || IsJobStateRoute(route) || IsJointsRoute(route))) return 200;
         if (method == "POST" && route == "/api/robots") return 200;

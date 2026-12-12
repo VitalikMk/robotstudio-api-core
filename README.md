@@ -87,6 +87,9 @@ The optional [PowerShell client](docs/powershell-client.md) saves exact intents,
 sends one POST and polls/reconciles the same ID; it never retries POST automatically.
 
 Supported SDK boundaries for creating a controller are described in [controller provisioning](docs/controller-provisioning.md). Automated From Layout creation remains unavailable.
+Experimental `POST /api/controllers/add-existing` registers a prepared RW6 system
+reference without requesting startup/mapping. Native acceptance is pending; this
+operation does not create an independent system. See the same contract.
 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 

@@ -2,12 +2,13 @@ using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
-internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null, StationLifecycleRequest? Lifecycle = null, CoordinateRequest? Coordinate = null, string TargetReference = "world", CadImportRequest? Cad = null, PlacementRequest? Placement = null, ReachabilityRequest? Reachability = null, AttachmentRequest? Attachment = null);
+internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null, StationLifecycleRequest? Lifecycle = null, CoordinateRequest? Coordinate = null, string TargetReference = "world", CadImportRequest? Cad = null, PlacementRequest? Placement = null, ReachabilityRequest? Reachability = null, AttachmentRequest? Attachment = null, PreparedControllerRequest? PreparedController = null);
 
 internal static class SceneRequestParser
 {
     internal static SceneRequest Parse(string route, string json)
     {
+        if (route == "/api/controllers/add-existing") return new SceneRequest("", null, null, null, null, null, PreparedController: PreparedControllerRequest.Parse(json));
         if (route is "/api/attachments" or "/api/attachments/detach") return new SceneRequest("", null, null, null, null, null, Attachment: AttachmentRequest.Parse(route, json));
         if (route == "/api/objects/place") return new SceneRequest("", null, null, null, null, null, Placement: PlacementRequest.Parse(json));
         if (route == "/api/targets/reachability") return new SceneRequest("", null, null, null, null, null, Reachability: ReachabilityRequest.Parse(json));

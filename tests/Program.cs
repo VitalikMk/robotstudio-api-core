@@ -1,5 +1,11 @@
 using RobotStudioApiCore;
 
+if (args is ["--prepared-controller"])
+{
+    PreparedControllerTests.Run();
+    return;
+}
+
 if (args is ["--object-operations"])
 {
     ObjectOperationTests.Run();
@@ -7,6 +13,7 @@ if (args is ["--object-operations"])
 }
 
 DurableJobTests.Run();
+PreparedControllerTests.Run();
 CadImportTests.Run();
 ObjectOperationTests.Run();
 StationOpenTests.Run();

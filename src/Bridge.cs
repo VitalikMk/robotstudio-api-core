@@ -165,6 +165,7 @@ public static partial class Bridge
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
                     assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, staticAttachmentVersion = 1,
                     controllerProvisioningVersion = 0, controllerProvisioningState = "UnavailableNoSupportedSystemCreation", primitiveInspectionVersion = 0,
+                    controllerRegistrationVersion = 1, controllerRegistrationState = "ExistingRw6ReferencePendingNativeAcceptance",
                     primitiveInspectionState = "DisabledPendingReadOnlyValidation", stationOpenPathScope = "LocalAbsoluteRsstn",
                     journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });
             else if (item.Route == "/api/simulation")
