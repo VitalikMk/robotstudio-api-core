@@ -176,6 +176,19 @@ simulator impact remain uninvestigated. This is historical reported state, not a
 fresh host observation. The report and evidence remain outside this repository:
 `test_core_api/report-part-deletion-independent-2026-12-12-e370c3f.md`.
 
+Follow-up read-only diagnosis found Boolean user option
+`GeneralAddins.RobotStudioApiDevelopment.AutoLoad=true` in
+`%LOCALAPPDATA%\ABB\RobotStudio\Options2026.xml`, under the `RobotStudio` section,
+while the legacy manifest remained `autoLoad=false`. This is a concrete loader
+input and a leading explanation, not a proven override or root cause. HTTP.sys
+also showed active request queues for both known ports 8765/8766 attached to the
+host PID; TCP ownership by System/PID 4 did not mean the listeners were absent.
+No settings, manifests, packages, model or jobs were changed and no restart was
+performed. The proposed controlled change is limited to that single user Boolean
+after safely closing the host, with property-only rollback and preservation of
+other settings. It has not been executed. Diagnosis report:
+`test_core_api/report-api-loading-readonly-2026-12-12-e370c3f.md`.
+
 # One-time placement
 
 `POST /api/objects/place` uses [protocol 2](jobs.md), including a header request ID,
