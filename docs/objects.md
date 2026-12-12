@@ -149,6 +149,33 @@ builder result can consequently fail VerifyOnly after intentional removal; no
 automatic recreation/reconciliation is introduced. Existing `/api/parts/move`
 and `/api/parts/delete` keep their session-only contracts.
 
+### Native evidence: December 12, e370c3f
+
+The independent run stopped before any deletion request. It observed matching
+provenance on two primitive boxes and one legacy box, then saved and reopened the
+new controller-free station through ordinary host CLI startup. Station/object IDs,
+creator IDs/routes, parents, poses, bounds, the unrelated B-to-C static link and
+the saved file hash persisted; the GET sequence remained clean. All six creation,
+attachment and save jobs remained done/nonuncertain with unchanged receipts.
+
+After reopen, process inventory contained both the correct
+`RobotStudioApiCoreDevelopment.dll` and the legacy project
+`RobotStudioApiDevelopment.dll`. Only Core had been observed immediately after
+the initial host-only launch. The legacy manifest still had `autoLoad=false`;
+its load time, activation and influence were not established. Therefore the
+provenance/save/reopen observations have limited isolation and are not a complete
+independent acceptance. There is no evidence of a deletion defect: the two
+negative deletion cases, positive removal, post-delete save/404 and HTTP replay
+were all NOT RUN. All three test Parts remain saved, including A DeleteCandidate.
+
+Before resuming acceptance, account for the second API assembly and re-establish
+the agreed isolated environment. Preserve the existing station, original six
+intents/jobs and all evidence; do not recreate Parts or rerun the used phase
+scripts. The AgX `cfg/settings.cfg` diagnostic was also preserved; its cause and
+simulator impact remain uninvestigated. This is historical reported state, not a
+fresh host observation. The report and evidence remain outside this repository:
+`test_core_api/report-part-deletion-independent-2026-12-12-e370c3f.md`.
+
 # One-time placement
 
 `POST /api/objects/place` uses [protocol 2](jobs.md), including a header request ID,
