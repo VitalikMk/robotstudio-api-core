@@ -151,7 +151,7 @@ was issued. The previous saved builder station retained its file hash across
 the tester's single deployment restart. This is historical reported evidence,
 not an observation of the current host.
 
-An active controller-free station on the new DLL was NOT RUN; that baseline was
+In that run, an active controller-free station on `7a7a54e` was NOT RUN; that baseline was
 observed only on the previous `2915b38` DLL. Nonempty `systemId`/`systemPath`, their
 agreement with controller identity, preservation of existing inventory fields
 and native getter side effects remain NOT RUN. The empty-host success does not
@@ -160,6 +160,25 @@ Provisioning, independent systems, RobotWare compatibility, VC registration,
 startup/mapping and simulation remain unvalidated. The full report and preserved
 evidence are outside the repository in `test_core_api`, starting with
 `report-controller-discovery-independent-2026-12-11-7a7a54e.md`.
+
+The December 12 report for `96d6e93` also passed only empty-host GET checks:
+development DLL version/hash, registration version/state, provisioning version 0,
+controller-inventory HTTP 409, empty projects and Init/time=0 were confirmed.
+The tester performed one deployment and one host-only launch after finding the
+host already absent; no host close/restart was performed. Preservation evidence
+covered the saved builder/static-attachment station file hashes, not unobservable
+prior unsaved editor buffers.
+
+Positive prepared-system registration is **BLOCKED / NOT RUN**. The input root
+`%LOCALAPPDATA%\RobotStudioApiCore\ControllerSystems` was absent and no dedicated,
+independently prepared unused RW6 system was supplied. There were zero POSTs,
+no new station, intent, job or wrapper, and no constructor/Add/replay execution.
+No product failures were found in the exercised branch; this does not accept
+registration, establish SDK side effects or authorize system preparation/startup.
+The next native prerequisite is that prepared input and its unused/independence
+confirmation; repeating empty-host checks cannot replace it. The preserved report
+is `test_core_api/report-prepared-controller-independent-2026-12-12-96d6e93.md`,
+outside the repository.
 
 ## Implementation prerequisites
 
