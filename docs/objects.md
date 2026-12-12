@@ -79,15 +79,17 @@ manual edits and simulator motion can change the next snapshot.
 
 ## Part provenance and guarded deletion
 
-Source implementation, **pending independent native acceptance**. Status exposes
+**Scoped independent native acceptance passed for boxes after host CLI reopen**
+on December 12; see the evidence and exclusions below. Status exposes
 `partDeletionVersion:1`. Newly executed `/api/parts/box`, `/api/parts/primitive`
 and `/api/parts/import-cad` creations write Part attributes within their existing
 Undo step. Inputs, creation results and old job replay remain unchanged. Markers
 are not added to historical Parts or adopted from the session registry. Tools,
 grippers, frames, robots and manually created Parts are not marked by this feature.
 The [SDK attribute contract](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.ProjectObject.html)
-supports persistence on model objects; persistence/read-only behavior for these
-specific markers still requires native save/reopen acceptance.
+supports persistence on model objects. These markers survived native save/reopen
+for primitive and legacy boxes in the accepted scenario; CAD-import markers remain
+unvalidated.
 
 `GET /api/objects/{id}` adds nullable `provenance`. A matching Part marker returns
 `{version:1,creationRequestId,creationRoute}`; absent/unknown/malformed markers,
@@ -151,7 +153,7 @@ and `/api/parts/delete` keep their session-only contracts.
 
 ### Native evidence: December 12, e370c3f
 
-The independent run stopped before any deletion request. It observed matching
+The initial independent run stopped before any deletion request. It observed matching
 provenance on two primitive boxes and one legacy box, then saved and reopened the
 new controller-free station through ordinary host CLI startup. Station/object IDs,
 creator IDs/routes, parents, poses, bounds, the unrelated B-to-C static link and
@@ -166,28 +168,76 @@ its load time, activation and influence were not established. Therefore the
 provenance/save/reopen observations have limited isolation and are not a complete
 independent acceptance. There is no evidence of a deletion defect: the two
 negative deletion cases, positive removal, post-delete save/404 and HTTP replay
-were all NOT RUN. All three test Parts remain saved, including A DeleteCandidate.
+were all NOT RUN in that initial run. At that stop, all three test Parts remained
+saved, including A DeleteCandidate.
 
-Before resuming acceptance, account for the second API assembly and re-establish
-the agreed isolated environment. Preserve the existing station, original six
-intents/jobs and all evidence; do not recreate Parts or rerun the used phase
-scripts. The AgX `cfg/settings.cfg` diagnostic was also preserved; its cause and
-simulator impact remain uninvestigated. This is historical reported state, not a
+Acceptance was subsequently resumed on that same saved station with temporary
+isolation, as described below. Preserve original intents/jobs and all evidence;
+do not rerun the used phase scripts. The AgX `cfg/settings.cfg` diagnostic was
+also preserved; its cause and simulator impact remain uninvestigated.
+This is historical reported state, not a
 fresh host observation. The report and evidence remain outside this repository:
 `test_core_api/report-part-deletion-independent-2026-12-12-e370c3f.md`.
 
 Follow-up read-only diagnosis found Boolean user option
 `GeneralAddins.RobotStudioApiDevelopment.AutoLoad=true` in
 `%LOCALAPPDATA%\ABB\RobotStudio\Options2026.xml`, under the `RobotStudio` section,
-while the legacy manifest remained `autoLoad=false`. This is a concrete loader
-input and a leading explanation, not a proven override or root cause. HTTP.sys
-also showed active request queues for both known ports 8765/8766 attached to the
+while the legacy manifest remained `autoLoad=false`. At that stage this was a
+concrete loader input and a leading explanation, not a proven override or root
+cause. HTTP.sys also showed active request queues for both known ports 8765/8766 attached to the
 host PID; TCP ownership by System/PID 4 did not mean the listeners were absent.
 No settings, manifests, packages, model or jobs were changed and no restart was
-performed. The proposed controlled change is limited to that single user Boolean
-after safely closing the host, with property-only rollback and preservation of
-other settings. It has not been executed. Diagnosis report:
+performed during diagnosis. The single-Boolean controlled change was subsequently
+approved and executed for one test launch, with restoration after host exit.
+Diagnosis report:
 `test_core_api/report-api-loading-readonly-2026-12-12-e370c3f.md`.
+
+### Accepted isolation and resumed deletion
+
+The independent follow-up used Core `1.0.0+e370c3f984057ba9d290b8e031725afee03849d7`
+(loaded-path file SHA-256
+`510BFD421150642BB89BFB0AE229BADC7948B619D5CA46203F05F4F9FBE9966F`).
+After normal host exit, the tester changed only the legacy user's AutoLoad value
+from true to false, then opened the existing saved station through one ordinary
+host CLI launch. Only Core was loaded; the legacy port 8765 HTTP.sys queue was
+absent for the new host PID. Modules and queues were checked before/after each
+POST. This supports the flag's influence in this environment, not a general
+loader-precedence or controller-independence guarantee.
+
+The original station, A/B/C identities and provenance, poses/bounds, B-to-C link,
+saved hash and six successful job receipts matched after reopen. Two independent
+negative requests rejected linked B with its own creator and A with C's creator:
+both failed before mutation without uncertainty, leaving the station clean.
+Deleting A with A's original creator completed as verified/nonuncertain, returned
+`deleted:true,saved:false`, made A return 404 and left the station dirty. Remaining
+B/C identities, parents, provenance, poses/bounds and the original link were
+unchanged; maximum witness matrix delta was zero against the 1e-7 tolerance.
+
+Explicit save completed clean. GET-only Receive returned the retained deletion
+job without POST; one deliberate exact-ID/body HTTP replay returned that same
+result without another deletion or file change. The run used four new intents
+and five POST attempts including replay; no historical POST was repeated. All
+six original jobs remained unchanged. The saved B/C station hash was
+`1AB1545052BFE906B27355948B59211E964C068FCD6A37C0898C23E5574C6A17`, unchanged
+through replay and final host exit. Post-deletion file reopening was NOT RUN:
+the final saved composition is supported by the last live snapshot plus matching
+saved-file hashes, not a further model reload.
+
+After normal final exit, the tester restored only AutoLoad to its original true
+value. Encoding/BOM and all bytes outside the property were preserved; the final
+options file hash matched the original. Known package/manifests/DLL hashes and
+historical station file hashes matched. Reported final state: host closed,
+restorationPending=false. No post-restoration launch was performed. These are
+historical observations, not current host checks or a permanent isolation setup.
+
+Coverage is limited to the existing controller-free box station, those two
+negative cases, deletion/save, GET reconciliation and one successful replay.
+CAD-import deletion, curved shapes, other guard branches, automatic builder
+reconciliation, cold SDK opening and controller/motion behavior remain NOT RUN.
+The AgX startup diagnostic recurred; its cause and impact remain unresolved.
+Report and retained intents/receipts remain outside the repository:
+`test_core_api/report-isolation-resume-approved-2026-12-12-e370c3f.md`, evidence
+directory `isolation-resume-approved-20261212-e370c3f-b7850826d51c4918b217af49550ee5fb`.
 
 # One-time placement
 
