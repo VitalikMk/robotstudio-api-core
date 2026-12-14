@@ -70,7 +70,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `POST /api/parts/import-cad`: experimental [ACIS SAT part import](docs/cad-import.md), with a guarded local input filename/hash, explicit scale factor and World placement. Import, dimensions, pose, scaling, replay and save were checked on one RobotStudio 2026.3 controller-free station.
 - `GET /api/library/robots`, `POST /api/robots`, `GET /api/jobs/{jobId}`, `GET /api/robots/{objectId}/joints`: experimental robot import and model joint inspection described below.
 - `GET /api/library/robotware`, `GET /api/controllers`: RobotWare package discovery and [station virtual controller inventory](docs/tools-and-controller-state.md#get-apicontrollers), including system GUID/directory and mechanism mapping. Status reports controller provisioning capability version 0; independent system creation is unavailable.
-- `GET /api/controllers/prepared/{sourceDirectory}` and `/api/controllers/prepared/robotstudio/{sourceDirectory}`: [filesystem preflight](docs/controller-provisioning.md#get-apicontrollerspreparedsourcedirectory) of one named prepared RW6 input from the API input root or explicitly selected Documents root, returning descriptor GUID/version/hash without an active station, registration or startup. Scoped native GET acceptance passed for a dedicated Documents fixture and selected rejection cases; independence, bootability and registration remain unvalidated.
+- `GET /api/controllers/prepared/{sourceDirectory}` and `/api/controllers/prepared/robotstudio/{sourceDirectory}`: [filesystem preflight](docs/controller-provisioning.md#get-apicontrollerspreparedsourcedirectory) of one named prepared RW6 input from the API input root or explicitly selected Documents root, returning descriptor GUID/version/hash without an active station, registration or startup. Scoped native GET acceptance passed for a dedicated Documents fixture and selected rejection cases; independence and bootability remain unvalidated. Registration has separate limited coverage below.
 - `GET /api/targets`, `POST /api/targets`: list and create station targets for virtual controller motion tasks.
 - `GET/POST /api/workobjects`, `GET/POST /api/frames`: [fixed workobjects and modelling frames](docs/coordinates.md), with explicit pose reference systems. Target creation optionally accepts `coordinateSystem: "workobject"`; its default remains world coordinates.
 - `GET /api/projects`, `POST /api/station/copy`, `/api/station/save-as`, `/api/station/open`: experimental [test station lifecycle](docs/station-lifecycle.md), with asynchronous jobs and explicit controller-startup acknowledgement for opening. Copies retain controller-system references. Inventory identifies project dirty state and unverified data; it does not close projects.
@@ -90,8 +90,10 @@ sends one POST and polls/reconciles the same ID; it never retries POST automatic
 
 Supported SDK boundaries for creating a controller are described in [controller provisioning](docs/controller-provisioning.md). Automated From Layout creation remains unavailable.
 Experimental `POST /api/controllers/add-existing` registers a prepared RW6 system
-reference without requesting startup/mapping. Native acceptance is pending; this
-operation does not create an independent system. See the same contract.
+reference without requesting startup/mapping. One positive native scenario passed,
+including GET-only recovery; the wrapper remained unsaved, with null native
+SystemId. Startup, mapping, persisted reopening and other branches remain
+unvalidated. This operation does not create an independent system. See the same contract.
 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 

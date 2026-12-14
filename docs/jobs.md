@@ -103,6 +103,9 @@ graph traversal entirely and returns an empty `objects` array. The same current
 station observation and guarded file evidence are still returned. This removes
 an unnecessary read; it does not establish the cause of the December 14 post-create
 dirty transition or guarantee that later host events cannot change the station.
+Independent `7e0206b` acceptance left a reopened controller-free checkpoint clean
+across individual job, job/state, projects, objects and controllers GETs. Cold
+creation and the original transition's root cause were not accepted by that run.
 
 `completionFromModel:"NotInferred"` is deliberate: copies preserve IDs, a later
 manual edit/save/Undo can change state, and matching IDs/names cannot prove an

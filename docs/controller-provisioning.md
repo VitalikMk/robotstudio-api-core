@@ -87,7 +87,8 @@ Offline checks exercise shared inspection/registration validation, route policy,
 hash changes between calls and handle release. Scoped independent native HTTP
 acceptance on `2328293` passed for the dedicated Documents fixture below, including
 one real Cloud Files ancestor and the three documented negative GET cases.
-Other reparse tags, hydration rejection and registration remain unvalidated.
+Other reparse tags and hydration rejection remain unvalidated. Registration has
+the separate limited acceptance described below.
 
 ## Preparing a native input
 
@@ -124,12 +125,15 @@ an agreed startup/mapping scenario, and independent native verification.
 
 ## POST /api/controllers/add-existing
 
-Experimental source implementation, **pending native acceptance**. Registers one
+Experimental implementation with **scoped positive native registration acceptance**.
+Registers one
 station wrapper referencing a trusted existing RobotWare 6 system, using public
 `VirtualController(systemPath)` and `station.VirtualControllers.Add(...)`.
 Status exposes `controllerRegistrationVersion: 2` and
 `controllerRegistrationState: "ExistingRw6ReferencePendingNativeAcceptance"`.
 Provisioning version stays 0; missing registration fields are not support.
+The static pending-acceptance state remains conservative: the single positive
+fixture below does not accept all guards, replay, startup or persistence.
 No system creation/copy, startup, mechanism mapping, PC SDK connection, data sync
 or station save is performed. Builder integration is not included.
 
@@ -345,12 +349,61 @@ also changed after launch, so restoration must preserve current unrelated bytes.
 These are historical observations requiring fresh checks before any lifecycle.
 
 Source reconciliation now avoids GetAllObjects when there are no recorded object
-IDs. This is a targeted removal of an unused SDK traversal, pending native
-validation, not a proven dirty-state fix. Preserve current unsaved station state
-to a new guarded checkpoint before updating the DLL; retain the original empty
-file and create job. Registration still requires a clean station and the pinned
-input. Do not waive that guard, reset dirty, discard changes or create another
-station to work around the failed prerequisite.
+IDs. The continuation below passed the bounded clean-read sequence on a reopened
+checkpoint, not a cold-create/root-cause check. The original dirty model was
+preserved through one guarded Save As before updating the DLL; the original
+empty file and create job were retained. Registration still requires a clean
+station and the pinned input. Do not waive that guard, reset dirty or discard
+changes to work around a failed prerequisite.
+
+### Scoped positive registration acceptance on December 14
+
+Independent report `report-registration-resume-independent-2026-12-14-7e0206b.md`
+passed one preserving Save As and the first registration of the retained input,
+with two new POSTs and no replay/retry. Loaded development DLL version matched
+`7e0206b026751c21b46631f6d8292d06bee169d8`, file SHA-256
+`F9C6A8C34A91EF2A1716BCE906E9299428D86B1FCB76AC7F0B3D8F4B70D21B89`.
+
+Save As job `19eed958f18148fe9bf6c1606c1b5ffa` preserved the previous unsaved model
+in a new `API_Core_Test_RegistrationDirtyCheckpoint.rsstn` under its request
+directory. The same station ID survived ordinary controller-free CLI reopening.
+The saved checkpoint SHA-256 was
+`05D5956C5F3AB22FE03D702E6617AC0E0781EADEBBBEC3DBB96E72DA0167C931`;
+the original saved create file retained its earlier hash. On the updated DLL,
+GET original job, job/state, projects, objects and controllers each left the
+reopened station clean, with status checked immediately after each. No unexpected
+dirty interval was observed. This does not establish the original dirty cause,
+accept cold creation, or validate every getter branch.
+
+Registration job `972ae6bd21cd48b9a11a6f9c4760dafc` then completed
+done/verified/nonuncertain with the checkpoint as expectedStationFile and the
+pinned Documents input above. It created exactly one wrapper
+`{9d1c638d-8fd1-4191-a219-6b3ac9ce3046}` in station
+`{7521d82d-93be-44f2-9330-2895ec0d8bfe}`. Two independent controller GETs agreed:
+raw systemId=null, systemState=Stopped, mappingState=Unmapped, mechanicalUnits=[].
+The returned declared GUID/version/hash and path matched the pinned descriptor.
+The SDK postcheck verified empty tasks; independent HTTP inventory does not expose
+task count, and no separate PC SDK task measurement was made. Raw Stopped does not
+mean confirmed RAPID Stopped/MotorsOff. A GET-only Receive returned the unchanged
+successful job; successful HTTP replay and negative registration guards were NOT RUN.
+
+The expected dirty=true followed registration. No system creation/startup/mapping
+was requested. Input descriptor/layout and both saved station files stayed
+unchanged. The checkpoint remains the controller-free PRE-registration file;
+the wrapper is UNSAVED and exists only in the live model. It must not be expected
+to survive a close/reopen or be recreated by replaying the successful job. The
+input is now referenced by this wrapper and must not be treated as unused for a
+second scene. No restart, removal or save follows automatically from this report.
+
+Reported final state: one writable project, one unsaved wrapper, root geometry/
+transients=0, Ready/time=0, host open, legacy AutoLoad=false with actual original
+value=true and restorationPending=true. Settings were not written in this
+continuation; unrelated bytes changed across host phases. Preserve the current
+model and restore only the original property in current bytes during a safe
+closed-host lifecycle. Current save guards can reject the unstarted wrapper;
+do not bypass them or start a VC merely to save. All observations are historical
+and require fresh checks. Bootability, populated native SystemId, mapping,
+independence, persisted wrapper/reopen and automated provisioning remain NOT RUN.
 
 ## Implementation prerequisites
 
