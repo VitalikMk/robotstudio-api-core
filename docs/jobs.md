@@ -98,6 +98,12 @@ or mismatched active stations produce unknown object presence, not “absent”.
 object observations are capped at 256 with `objectsTruncated`; GET objects remains
 available for full inspection.
 
+When a job contains no recorded object IDs, reconciliation skips the SDK object
+graph traversal entirely and returns an empty `objects` array. The same current
+station observation and guarded file evidence are still returned. This removes
+an unnecessary read; it does not establish the cause of the December 14 post-create
+dirty transition or guarantee that later host events cannot change the station.
+
 `completionFromModel:"NotInferred"` is deliberate: copies preserve IDs, a later
 manual edit/save/Undo can change state, and matching IDs/names cannot prove an
 interrupted multi-step mutation completed. Reconciliation never edits the job or

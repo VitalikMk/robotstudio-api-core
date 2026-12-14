@@ -323,6 +323,35 @@ no post-restoration launch occurred. These are historical final observations.
 Reports and evidence remain outside the repository. Recheck the retained input
 before use; do not recreate or copy it merely to continue registration acceptance.
 
+### Registration attempt stopped before Add
+
+The December 14 report `report-prepared-registration-independent-2026-12-14-2328293.md`
+did not exercise registration. One create-test POST, ID
+`0e97c30c45d14de7b14baf0c7a85e2cc`, completed done/verified/nonuncertain with a
+saved clean empty station. Its first subsequent GET job/state observed dirty=true
+on the same station/file, with the original saved hash unchanged. The cause was
+not isolated; neither a particular getter nor a deferred host event is proven.
+No registration ID/intent, second POST or wrapper was created. Original job
+completion evidence remained unchanged; later dirty state is not a reason to
+replay creation or rewrite that record.
+
+The report left the own controller-free station
+`{7521d82d-93be-44f2-9330-2895ec0d8bfe}` open and dirty, Ready/time=0, root objects=0.
+Its original saved-file hash was
+`C4183257F6647CA34B3E0989AD0C38B07762232F94CE972B96B83A773317CC65`.
+The retained RW6 input stayed unchanged. Temporary legacy AutoLoad=false remained
+in effect with original=true and restorationPending=true; the full settings file
+also changed after launch, so restoration must preserve current unrelated bytes.
+These are historical observations requiring fresh checks before any lifecycle.
+
+Source reconciliation now avoids GetAllObjects when there are no recorded object
+IDs. This is a targeted removal of an unused SDK traversal, pending native
+validation, not a proven dirty-state fix. Preserve current unsaved station state
+to a new guarded checkpoint before updating the DLL; retain the original empty
+file and create job. Registration still requires a clean station and the pinned
+input. Do not waive that guard, reset dirty, discard changes or create another
+station to work around the failed prerequisite.
+
 ## Implementation prerequisites
 
 The December 14 final `5bfc3ba` report stopped at **BLOCKED_OUTPUT_PATH** before

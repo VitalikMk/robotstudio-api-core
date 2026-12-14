@@ -35,7 +35,10 @@ public static partial class Bridge
         Collect(observation);
         var station = Station.ActiveStation;
         var sameStation = stationId == null ? (bool?)null : station?.UniqueId.ToString() == stationId;
-        var all = sameStation == true ? station!.GetAllObjects().ToDictionary(x => x.UniqueId, StringComparer.OrdinalIgnoreCase) : null;
+        // Jobs such as create-test have no object IDs to resolve. Avoid touching the
+        // SDK object graph when the response cannot use it; this read is not a model refresh.
+        var all = sameStation == true && ids.Count != 0
+            ? station!.GetAllObjects().ToDictionary(x => x.UniqueId, StringComparer.OrdinalIgnoreCase) : null;
         var objects = ids.OrderBy(x => x, StringComparer.Ordinal).Select(objectId => {
             ProjectObject? obj = null;
             bool? present = all == null ? null : all.TryGetValue(objectId, out obj);
