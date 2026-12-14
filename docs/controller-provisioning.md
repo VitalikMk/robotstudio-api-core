@@ -84,12 +84,14 @@ $preparedSystem = Get-RsApiResource -Route '/api/controllers/prepared/robotstudi
 ```
 
 Offline checks exercise shared inspection/registration validation, route policy,
-hash changes between calls and handle release. Native HTTP inspection remains
-pending independent acceptance.
+hash changes between calls and handle release. Scoped independent native HTTP
+acceptance on `2328293` passed for the dedicated Documents fixture below, including
+one real Cloud Files ancestor and the three documented negative GET cases.
+Other reparse tags, hydration rejection and registration remain unvalidated.
 
-## Preparing the missing native input
+## Preparing a native input
 
-For the next independent fixture, the December 14 filesystem review found
+For the initial independent fixture, the December 14 filesystem review found
 `ABB.RobotWare-6.16.3007` (manifest display version `6.16.03`) and
 `ABB.RobotWare-8.2.1` in the user's ABB distribution packages. The selected initial
 scenario is a single **IRB 120, 3 kg / 0.58 m, IRC5, RobotWare 6.16.3007** with no
@@ -270,16 +272,56 @@ host already absent; no host close/restart was performed. Preservation evidence
 covered the saved builder/static-attachment station file hashes, not unobservable
 prior unsaved editor buffers.
 
-Positive prepared-system registration is **BLOCKED / NOT RUN**. The input root
+In that December 12 run, positive registration was **BLOCKED / NOT RUN**. The input root
 `%LOCALAPPDATA%\RobotStudioApiCore\ControllerSystems` was absent and no dedicated,
 independently prepared unused RW6 system was supplied. There were zero POSTs,
 no new station, intent, job or wrapper, and no constructor/Add/replay execution.
 No product failures were found in the exercised branch; this does not accept
 registration, establish SDK side effects or authorize system preparation/startup.
-The next native prerequisite is that prepared input and its unused/independence
-confirmation; repeating empty-host checks cannot replace it. The preserved report
+The missing prepared input and its dedicated/unused basis were subsequently
+supplied by the December 14 preparation below; positive registration is still
+NOT RUN. Repeating empty-host checks cannot replace it. The preserved earlier report
 is `test_core_api/report-prepared-controller-independent-2026-12-12-96d6e93.md`,
 outside the repository.
+
+### Documents input and GET acceptance on December 14
+
+Independent report `report-controller-input-documents-independent-2026-12-14-2328293.md`
+passed the approved preparation and GET-only scenario on one installation. The
+same reserved draft was created once from scratch through Installation Manager 6
+using installed RW6 6.16.3007 and standard IRB120, with no external axes, copied
+system, backup or global preference change. Input identity is descriptor-only:
+
+| Field | Reported value |
+| --- | --- |
+| sourceLocation | `robotstudio` |
+| sourceDirectory/name | `ApiCoreIRB120-8ba741a3` |
+| Descriptor GUID | `740e73d3-d5d4-4de8-b131-b0afc004e484` |
+| Declared RobotWare version | `6.16.3007` |
+| RW6system.xml SHA-256 | `7A51FDA57A206E91B042E69FE97271D7212B179CB238CCA211090087DBCA3798` |
+
+The loaded development DLL matched `2328293018ac8465f1d1b0373e0c0c188c895892`,
+file SHA-256 `C94DABE9166C7B8F1FE038C30070354FA16705429132B3DCC9D07E4F82213786`.
+Two positive GETs agreed with the independent bounded descriptor reader. The
+original API-root route returned 409 without fallback; one absent Documents name
+returned 409 without directory creation; an ineligible historical name returned
+404. The Documents ancestor's actual Cloud Files tag was `0x9000601A`; required
+files were local without offline/recall flags. No pin/hydrate/sync was requested.
+
+Projects remained empty, station identity/file/dirty null and simulator Init/time=0
+across the GET checks. POST=0; no wrapper, station or new mutation job was created.
+Input identity/hash/layout and protected saved station hashes were preserved.
+The dedicated/unused basis is the observed fresh creation and absence of tester
+registration/startup, not a guarantee of external exclusive use or independence.
+Constructor/Add, native controller identity, startup/mapping, bootability,
+persistence/reopen, other Cloud Files tags and native rejection branches remain
+NOT RUN. Neither this fixture nor the GET response establishes provisioning.
+
+The tester reported Manager and host closed, actual original AutoLoad=true
+restored, the full original Options hash matched and restorationPending=false;
+no post-restoration launch occurred. These are historical final observations.
+Reports and evidence remain outside the repository. Recheck the retained input
+before use; do not recreate or copy it merely to continue registration acceptance.
 
 ## Implementation prerequisites
 
@@ -289,10 +331,10 @@ adding products or Apply: Installation Manager bound the single preserved draft
 deployment or native prepared GET acceptance resulted; POST=0 and settings stayed
 unchanged. The report left Manager on Products and an empty host on the earlier
 `e370c3f` DLL; that is historical evidence, not current process ownership/state.
-The version-2 source-location extension addresses this observed root mismatch.
-It and the Cloud Files path handling remain pending independent native acceptance.
-Resume that same draft after fresh checks; do not generate a replacement name,
-copy a system or treat a blocked prerequisite as an uncertain API mutation.
+The version-2 source-location extension addressed this observed root mismatch;
+the subsequent report above accepted the scoped preparation/GET scenario and
+completed that same draft. The blocked run remains separate historical evidence,
+not an uncertain API mutation to retry.
 Evidence: `test_core_api/report-controller-input-independent-2026-12-14-5bfc3ba-final.md`.
 
 A future creation implementation needs ABB's supported provisioning interface
