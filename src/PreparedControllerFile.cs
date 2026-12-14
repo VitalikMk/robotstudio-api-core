@@ -14,8 +14,9 @@ internal sealed class PreparedControllerFile : IDisposable
     internal string Name { get; }
     internal Guid SystemId { get; }
     internal string RobotWareVersion { get; }
-    private PreparedControllerFile(FileStream descriptor, string directory, string name, Guid id, string version)
-    { this.descriptor = descriptor; DirectoryPath = directory; Name = name; SystemId = id; RobotWareVersion = version; }
+    internal string DescriptorSha256 { get; }
+    private PreparedControllerFile(FileStream descriptor, string directory, string name, Guid id, string version, string hash)
+    { this.descriptor = descriptor; DirectoryPath = directory; Name = name; SystemId = id; RobotWareVersion = version; DescriptorSha256 = hash; }
 
     internal static bool IsSourceName(string name) => name.Length is >= 1 and <= 64 &&
         (name[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z') &&
@@ -27,7 +28,16 @@ internal sealed class PreparedControllerFile : IDisposable
 
     internal static PreparedControllerFile Open(string root, string source, Guid expectedId, string expectedHash)
     {
-        if (!IsSourceName(source) || expectedId == Guid.Empty) throw new ArgumentException("Invalid prepared system identity");
+        if (expectedId == Guid.Empty || string.IsNullOrEmpty(expectedHash) || expectedHash.Length != 64 ||
+            expectedHash.Any(c => !Uri.IsHexDigit(c))) throw new ArgumentException("Invalid prepared system identity");
+        return Read(root, source, expectedId, expectedHash);
+    }
+
+    internal static PreparedControllerFile Inspect(string root, string source) => Read(root, source, null, null);
+
+    private static PreparedControllerFile Read(string root, string source, Guid? expectedId, string? expectedHash)
+    {
+        if (!IsSourceName(source)) throw new ArgumentException("Invalid prepared system source name");
         var fullRoot = Path.GetFullPath(root);
         if (!Path.IsPathFullyQualified(root) || fullRoot.StartsWith(@"\", StringComparison.Ordinal) ||
             (OperatingSystem.IsWindows() && (Path.GetPathRoot(fullRoot)!.Length != 3 || fullRoot[3..].Contains(':'))))
@@ -48,14 +58,16 @@ internal sealed class PreparedControllerFile : IDisposable
         try
         {
             if (stream.Length is <= 0 or > MaximumBytes) throw new ArgumentException("Prepared system descriptor exceeds limit");
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stream)), expectedHash, StringComparison.OrdinalIgnoreCase))
+            var hash = Convert.ToHexString(SHA256.HashData(stream));
+            if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Prepared system descriptor SHA-256 does not match");
             stream.Position = 0;
             using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null, MaxCharactersInDocument = MaximumBytes, CloseInput = false });
             var xml = XDocument.Load(reader);
             var node = xml.Root;
-            if (node?.Name != "system" || !Guid.TryParse((string?)node.Attribute("id"), out var id) || id != expectedId)
+            if (node?.Name != "system" || !Guid.TryParse((string?)node.Attribute("id"), out var id) || id == Guid.Empty ||
+                (expectedId != null && id != expectedId))
                 throw new ArgumentException("Expected RW6 descriptor system GUID must match");
             var name = (string?)node.Attribute("name");
             var apps = node.Elements("applications").Elements("application").ToArray();
@@ -65,7 +77,7 @@ internal sealed class PreparedControllerFile : IDisposable
                 name.StartsWith("ST_Palletizing_80", StringComparison.OrdinalIgnoreCase) ||
                 !Version.TryParse(version, out var parsedVersion) || parsedVersion.Major != 6)
                 throw new ArgumentException("Expected one declared RobotWare 6 version and a valid system name");
-            return new(stream, directory, name, id, version!);
+            return new(stream, directory, name, id, version!, hash);
         }
         catch { stream.Dispose(); throw; }
     }

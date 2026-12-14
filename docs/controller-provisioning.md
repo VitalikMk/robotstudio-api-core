@@ -47,6 +47,74 @@ must be investigated before any clone or startup. Different values alone also do
 not prove independence: system dependencies, copying semantics and final native
 identity still need verification. No directory-copy workaround is implemented.
 
+## GET /api/controllers/prepared/{sourceDirectory}
+
+Filesystem-only preflight for one explicitly named prepared RW6 input. It is
+available without an active station and uses the same bounded descriptor/layout
+validator as registration. It does not enumerate systems, call an ABB SDK method,
+create directories, register a wrapper or start a controller. Status exposes
+`preparedControllerInspectionVersion: 1`; absence means unknown support.
+
+The source name and input root follow the registration rules below. A successful
+response contains `sourceDirectory`, `name`, `expectedSystemId`,
+`declaredRobotWareVersion`, `expectedDescriptorSha256`,
+`identityVerification: "DescriptorOnly"`, and false flags `independenceVerified`,
+`bootabilityVerified`, `robotCompatibilityVerified`, `systemCreated` and
+`startupRequested`. The GUID and uppercase SHA-256 are read from the same open
+descriptor; no raw XML, license or controller program is returned. The descriptor
+handle is released before returning. GET cannot reserve a system or establish
+exclusive use. Registration reopens the input and verifies the retained GUID/hash;
+changes between inspection and POST can therefore reject the original intent.
+
+Authentication/host/origin policy is unchanged. For a valid source name, missing,
+inaccessible, linked, malformed or unsupported input returns 409 with a generic
+prepared-input error. Invalid source route names return 404; non-GET methods on a
+valid inspection route return 405. A 200 response is descriptor/layout validation,
+not native acceptance or evidence of an independent, bootable system.
+
+```powershell
+Import-Module ./scripts/RobotStudioApi.psm1
+$preparedSystem = Get-RsApiResource -Route '/api/controllers/prepared/ApiCoreIRB120-example'
+# After checking dedicated/unused input and the intended station, copy only
+# sourceDirectory, expectedSystemId and expectedDescriptorSha256 into the retained
+# add-existing intent alongside the exact stationId and expectedStationFile.
+```
+
+Offline checks exercise shared inspection/registration validation, route policy,
+hash changes between calls and handle release. Native HTTP inspection remains
+pending independent acceptance.
+
+## Preparing the missing native input
+
+For the next independent fixture, the December 14 filesystem review found
+`ABB.RobotWare-6.16.3007` (manifest display version `6.16.03`) and
+`ABB.RobotWare-8.2.1` in the user's ABB distribution packages. The selected initial
+scenario is a single **IRB 120, 3 kg / 0.58 m, IRC5, RobotWare 6.16.3007** with no
+external axes. The installed `ABB.RobotStudio.Models.IRB120-1.1` package contains
+`IRB120_3_58_G_01.rslib`; its `ControllerTemplates.xml` declares the IRB120 model
+and RobotWare feature `abb.robotics.robotware.robots.irb120.3-0_58` in the group
+with `maxVer="7.0"`. This is selection evidence, not boot/mapping acceptance.
+Recheck installed versions when preparing the fixture. RW8 is outside the current
+registration contract and is not substituted merely because it is newer.
+
+A separately authorized tester must create a **new virtual RW6 system** using
+ABB Installation Manager 6, directly beneath a new source directory in
+`ControllerSystems`, with a fresh name such as `ApiCoreIRB120-<random suffix>`.
+Do not copy an old directory/backup, reuse a historical controller, edit system
+XML by hand or prepare a physical controller. Preparation and its authorization
+must be recorded separately from API registration. If the supported preparation
+workflow requires starting a VC, stop before that step until its startup/stop
+scenario is agreed. No VC startup, mapping or native preparation was performed
+by the source-development session.
+
+After preparation, record creation provenance and confirmation that the input is
+dedicated and unused, then run the GET preflight before creating a test station.
+Inspect the returned GUID/version/hash and retain them in the exact registration
+intent. The existing registration acceptance still checks a wrapper reference
+only; creating the input with Installation Manager is not automated provisioning
+by API Core. Full point-3 completion still requires supported system creation,
+an agreed startup/mapping scenario, and independent native verification.
+
 ## POST /api/controllers/add-existing
 
 Experimental source implementation, **pending native acceptance**. Registers one

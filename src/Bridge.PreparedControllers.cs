@@ -11,6 +11,16 @@ public static partial class Bridge
     private static string PreparedControllerRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "RobotStudioApiCore", "ControllerSystems");
 
+    // Filesystem-only preflight: usable with no station, constructor, host registration or PC SDK connection.
+    private static object InspectPreparedController(string sourceDirectory)
+    {
+        using var source = PreparedControllerFile.Inspect(PreparedControllerRoot, sourceDirectory);
+        return new { sourceDirectory, name = source.Name, expectedSystemId = source.SystemId.ToString("D"),
+            declaredRobotWareVersion = source.RobotWareVersion, expectedDescriptorSha256 = source.DescriptorSha256,
+            identityVerification = "DescriptorOnly", independenceVerified = false, bootabilityVerified = false,
+            robotCompatibilityVerified = false, systemCreated = false, startupRequested = false };
+    }
+
     private static object AddPreparedController(Station station, PreparedControllerRequest request)
     {
         RequireEditableStation(station, request.StationId);

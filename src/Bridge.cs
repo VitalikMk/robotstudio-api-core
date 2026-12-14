@@ -109,6 +109,13 @@ public static partial class Bridge
                 await HandleMutation(context, route);
                 return;
             }
+            if (RequestPolicy.IsPreparedControllerRoute(route))
+            {
+                try { await Reply(context, 200, InspectPreparedController(route[RequestPolicy.PreparedControllerPrefix.Length..])); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Xml.XmlException)
+                { await Reply(context, 409, new { error = "Prepared RW6 input is missing, inaccessible or invalid; provide a dedicated system under ControllerSystems" }); }
+                return;
+            }
             if (RequestPolicy.IsJobStateRoute(route) && Jobs.Get(route[10..^6]) == null)
             { await Reply(context, Jobs.PersistenceError == null ? 404 : 503, new { error = Jobs.PersistenceError ?? "Job not found" }); return; }
             if (Interlocked.Increment(ref pending) > QueueLimit)
@@ -166,6 +173,7 @@ public static partial class Bridge
                     assemblyPath = typeof(Bridge).Assembly.Location, mutationProtocolVersion = 2, staticAttachmentVersion = 1,
                     controllerProvisioningVersion = 0, controllerProvisioningState = "UnavailableNoSupportedSystemCreation", primitiveInspectionVersion = 0,
                     controllerRegistrationVersion = 1, controllerRegistrationState = "ExistingRw6ReferencePendingNativeAcceptance",
+                    preparedControllerInspectionVersion = 1,
                     partDeletionVersion = 1,
                     primitiveInspectionState = "DisabledPendingReadOnlyValidation", stationOpenPathScope = "LocalAbsoluteRsstn",
                     journalAvailable = Jobs.PersistenceError == null, timestampUtc = DateTimeOffset.UtcNow });

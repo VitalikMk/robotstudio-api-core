@@ -30,6 +30,17 @@ internal static class PreparedControllerTests
             ("POST", "127.0.0.1:8766", "http://example.test", "t", 403), ("POST", "localhost:8766", null, "t", 403) })
             if (RequestPolicy.Check(method, route, host, origin, token, "t") != expected) throw new Exception("Prepared controller route policy failed");
 
+        const string inspectionRoute = "/api/controllers/prepared/FixtureA";
+        foreach (var (method, host, origin, token, expected) in new[] {
+            ("GET", "127.0.0.1:8766", (string?)null, "t", 200), ("POST", "127.0.0.1:8766", null, "t", 405),
+            ("DELETE", "127.0.0.1:8766", null, "t", 405), ("GET", "127.0.0.1:8766", null, "bad", 401),
+            ("GET", "127.0.0.1:8766", "http://example.test", "t", 403), ("GET", "localhost:8766", null, "t", 403) })
+            if (RequestPolicy.Check(method, inspectionRoute, host, origin, token, "t") != expected)
+                throw new Exception("Prepared inspection route policy failed");
+        foreach (var invalid in new[] { "", "../FixtureA", "FixtureA/other", "%2e%2e", "Fixture%41", "CON", "ST_Palletizing_80Fixture", new string('A',65) })
+            if (RequestPolicy.Check("GET", RequestPolicy.PreparedControllerPrefix + invalid, "127.0.0.1:8766", null, "t", "t") != 404)
+                throw new Exception("Invalid prepared inspection route accepted");
+
         var root = Path.Combine(Path.GetTempPath(), "api-core-prepared-controller-" + Guid.NewGuid().ToString("N"));
         var directory = Path.Combine(root, "FixtureA");
         Directory.CreateDirectory(Path.Combine(directory, "HOME"));
@@ -41,6 +52,16 @@ internal static class PreparedControllerTests
         try
         {
             var hash = Write(xml);
+            using (var inspection = PreparedControllerFile.Inspect(root, "FixtureA"))
+            {
+                if (inspection.SystemId != id || inspection.Name != "FixtureA" || inspection.RobotWareVersion != "6.16.3007" ||
+                    inspection.DescriptorSha256 != hash || File.ReadAllText(path) != xml)
+                    throw new Exception("Prepared inspection changed the descriptor or returned incorrect registration inputs");
+                if (OperatingSystem.IsWindows()) Reject(() => { using var writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.Read); });
+            }
+            using (var unlocked = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            Reject(() => PreparedControllerFile.Inspect(root, "AbsentSource").Dispose());
+            if (Directory.Exists(Path.Combine(root, "AbsentSource"))) throw new Exception("Inspection created a missing system directory");
             using (var file = PreparedControllerFile.Open(root, "FixtureA", id, hash.ToLowerInvariant()))
             {
                 if (file.SystemId != id || file.Name != "FixtureA" || file.RobotWareVersion != "6.16.3007" || file.DirectoryPath != directory)
@@ -49,10 +70,16 @@ internal static class PreparedControllerTests
                 if (OperatingSystem.IsWindows()) Reject(() => { using var writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.Read); });
             }
             Reject(() => PreparedControllerFile.Open(root, "FixtureA", id, new string('0',64)).Dispose());
+            Reject(() => PreparedControllerFile.Open(root, "FixtureA", id, null!).Dispose());
             Reject(() => PreparedControllerFile.Open(root, "FixtureA", Guid.NewGuid(), hash).Dispose());
             Reject(() => PreparedControllerFile.Open(root, "../FixtureA", id, hash).Dispose());
             Reject(() => PreparedControllerFile.Open("relative-root", "FixtureA", id, hash).Dispose());
+            var changedHash = Write(xml.Replace("6.16.3007", "6.16.3008"));
+            using (var changed = PreparedControllerFile.Inspect(root, "FixtureA"))
+                if (changed.DescriptorSha256 != changedHash) throw new Exception("Inspection returned stale descriptor hash");
+            Reject(() => PreparedControllerFile.Open(root, "FixtureA", id, hash).Dispose());
             foreach (var invalid in new[] { "<system>", xml.Replace("system", "other"), xml.Replace("6.16.3007", "7.18.0"),
+                xml.Replace(id.ToString(), Guid.Empty.ToString()),
                 xml.Replace("<applications>", "<applications><application name=\"RobotWare\" version=\"6.0\"/>"),
                 xml.Replace("FixtureA", "ST_Palletizing_80Fixture"), xml.Replace(" name=\"FixtureA\"", ""),
                 xml.Replace("<system ", "<system xmlns=\"urn:unknown\" "), "<!DOCTYPE system [<!ENTITY x SYSTEM 'file:///unread'>]>" + xml,
@@ -60,12 +87,14 @@ internal static class PreparedControllerTests
             {
                 var invalidHash = Write(invalid);
                 Reject(() => PreparedControllerFile.Open(root, "FixtureA", id, invalidHash).Dispose());
+                Reject(() => PreparedControllerFile.Inspect(root, "FixtureA").Dispose());
                 // All rejected descriptors release their handle; never retain an accidental lock.
                 using var unlocked = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             }
             hash = Write(xml);
             Directory.Move(Path.Combine(directory, "HOME"), Path.Combine(directory, "NotHome"));
             Reject(() => PreparedControllerFile.Open(root, "FixtureA", id, hash).Dispose());
+            Reject(() => PreparedControllerFile.Inspect(root, "FixtureA").Dispose());
         }
         finally
         {
@@ -75,7 +104,7 @@ internal static class PreparedControllerTests
                 throw new InvalidOperationException("Refusing cleanup outside the test's temporary directory");
             Directory.Delete(cleanup, true);
         }
-        Console.WriteLine("Passed prepared-controller request, auth/method policy, descriptor identity/hash, RW6 scope, XML rejection and lock lifetime checks. No ABB SDK invoked.");
+        Console.WriteLine("Passed prepared-controller request/inspection policies, shared descriptor validation, stale identity/hash rejection, RW6/XML scope and lock lifetime checks. No ABB SDK invoked.");
     }
 
     private static void Reject(Action action)

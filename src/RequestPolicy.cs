@@ -23,6 +23,7 @@ internal static class RequestPolicy
         if (route == "/api/projects") return method == "GET" ? 200 : 405;
         if (route == "/api/controllers/state") return method == "GET" ? 200 : 405;
         if (route == "/api/controllers/add-existing") return method == "POST" ? 200 : 405;
+        if (IsPreparedControllerRoute(route)) return method == "GET" ? 200 : 405;
         if (method == "GET" && route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/controllers" or "/api/library/robotware") return 200;
         if (method == "GET" && (route == "/api/library/robots" || IsJobRoute(route) || IsJobStateRoute(route) || IsJointsRoute(route))) return 200;
         if (method == "POST" && route == "/api/robots") return 200;
@@ -35,6 +36,9 @@ internal static class RequestPolicy
 
     internal static bool IsJobRoute(string route) => route.StartsWith("/api/jobs/", StringComparison.Ordinal) &&
         Guid.TryParseExact(route[10..], "N", out _) && route[10..] == route[10..].ToLowerInvariant();
+    internal const string PreparedControllerPrefix = "/api/controllers/prepared/";
+    internal static bool IsPreparedControllerRoute(string route) => route.StartsWith(PreparedControllerPrefix, StringComparison.Ordinal) &&
+        PreparedControllerFile.IsSourceName(route[PreparedControllerPrefix.Length..]);
     internal static bool IsObjectRoute(string route) => route.StartsWith("/api/objects/", StringComparison.Ordinal) &&
         Guid.TryParse(Uri.UnescapeDataString(route[13..]), out _);
     internal static bool IsJobStateRoute(string route) => route.EndsWith("/state", StringComparison.Ordinal) && IsJobRoute(route[..^6]);
