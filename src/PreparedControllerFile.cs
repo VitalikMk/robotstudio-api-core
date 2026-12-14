@@ -26,16 +26,16 @@ internal sealed class PreparedControllerFile : IDisposable
         !(name.Length == 4 && (name.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) && name[3] is >= '0' and <= '9');
 
-    internal static PreparedControllerFile Open(string root, string source, Guid expectedId, string expectedHash)
+    internal static PreparedControllerFile Open(string root, string source, Guid expectedId, string expectedHash, bool allowCloudEntries = false)
     {
         if (expectedId == Guid.Empty || string.IsNullOrEmpty(expectedHash) || expectedHash.Length != 64 ||
             expectedHash.Any(c => !Uri.IsHexDigit(c))) throw new ArgumentException("Invalid prepared system identity");
-        return Read(root, source, expectedId, expectedHash);
+        return Read(root, source, expectedId, expectedHash, allowCloudEntries);
     }
 
-    internal static PreparedControllerFile Inspect(string root, string source) => Read(root, source, null, null);
+    internal static PreparedControllerFile Inspect(string root, string source, bool allowCloudEntries = false) => Read(root, source, null, null, allowCloudEntries);
 
-    private static PreparedControllerFile Read(string root, string source, Guid? expectedId, string? expectedHash)
+    private static PreparedControllerFile Read(string root, string source, Guid? expectedId, string? expectedHash, bool allowCloudEntries)
     {
         if (!IsSourceName(source)) throw new ArgumentException("Invalid prepared system source name");
         var fullRoot = Path.GetFullPath(root);
@@ -43,15 +43,10 @@ internal sealed class PreparedControllerFile : IDisposable
             (OperatingSystem.IsWindows() && (Path.GetPathRoot(fullRoot)!.Length != 3 || fullRoot[3..].Contains(':'))))
             throw new ArgumentException("Prepared system root must be a local directory");
         var directory = Path.Combine(fullRoot, source);
-        static void NoLinks(string path)
-        {
-            for (string? current = path; current != null; current = Path.GetDirectoryName(current))
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    throw new ArgumentException("Prepared system path contains a link or junction");
-        }
-        NoLinks(directory);
+        PreparedControllerSource.RequirePath(directory, allowCloudEntries);
         // Only these descriptors/directories are inspected; do not enumerate license keys or controller data.
-        foreach (var child in new[] { "RW6system.xml", "system.xml", "HOME", "SYSPAR" }) NoLinks(Path.Combine(directory, child));
+        foreach (var child in new[] { "RW6system.xml", "system.xml", "HOME", "SYSPAR" })
+            PreparedControllerSource.RequirePath(Path.Combine(directory, child), allowCloudEntries);
         if (!Directory.Exists(Path.Combine(directory, "HOME")) || !Directory.Exists(Path.Combine(directory, "SYSPAR")) ||
             !File.Exists(Path.Combine(directory, "system.xml"))) throw new ArgumentException("Prepared RW6 system layout is incomplete");
         var stream = new FileStream(Path.Combine(directory, "RW6system.xml"), FileMode.Open, FileAccess.Read, FileShare.Read);

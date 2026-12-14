@@ -8,14 +8,15 @@ namespace RobotStudioApiCore;
 
 public static partial class Bridge
 {
-    private static string PreparedControllerRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RobotStudioApiCore", "ControllerSystems");
+    private static string PreparedControllerRoot(string location) => PreparedControllerSource.Root(location,
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
 
     // Filesystem-only preflight: usable with no station, constructor, host registration or PC SDK connection.
-    private static object InspectPreparedController(string sourceDirectory)
+    private static object InspectPreparedController(string sourceLocation, string sourceDirectory)
     {
-        using var source = PreparedControllerFile.Inspect(PreparedControllerRoot, sourceDirectory);
-        return new { sourceDirectory, name = source.Name, expectedSystemId = source.SystemId.ToString("D"),
+        using var source = PreparedControllerFile.Inspect(PreparedControllerRoot(sourceLocation), sourceDirectory,
+            allowCloudEntries: sourceLocation == PreparedControllerSource.RobotStudio);
+        return new { sourceLocation, sourceDirectory, name = source.Name, expectedSystemId = source.SystemId.ToString("D"),
             declaredRobotWareVersion = source.RobotWareVersion, expectedDescriptorSha256 = source.DescriptorSha256,
             identityVerification = "DescriptorOnly", independenceVerified = false, bootabilityVerified = false,
             robotCompatibilityVerified = false, systemCreated = false, startupRequested = false };
@@ -32,7 +33,8 @@ public static partial class Bridge
             station.GetAllObjects().OfType<GraphicComponent>().Any(x => x.IsTransient))
             throw new SceneConflictException("Prepared controller registration requires one clean writable controller-free test station and time zero");
         PreparedControllerFile source;
-        try { source = PreparedControllerFile.Open(PreparedControllerRoot, request.SourceDirectory, request.ExpectedSystemId, request.ExpectedDescriptorSha256); }
+        try { source = PreparedControllerFile.Open(PreparedControllerRoot(request.SourceLocation), request.SourceDirectory,
+            request.ExpectedSystemId, request.ExpectedDescriptorSha256, allowCloudEntries: request.SourceLocation == PreparedControllerSource.RobotStudio); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or XmlException)
         { throw new SceneConflictException("Prepared RW6 system directory, descriptor GUID and SHA-256 must match; inspect the retained source"); }
         using (source)
@@ -64,7 +66,7 @@ public static partial class Bridge
                 systemId = controller.SystemId, systemPath = controller.SystemPath, systemState = controller.SystemState.ToString(),
                 mappingState = controller.MappingState.ToString(), declaredSystemId = source.SystemId.ToString("D"),
                 declaredRobotWareVersion = source.RobotWareVersion, descriptorSha256 = request.ExpectedDescriptorSha256,
-                identityVerification = "DescriptorOnly", registered = true, systemCreated = false,
+                sourceLocation = request.SourceLocation, identityVerification = "DescriptorOnly", registered = true, systemCreated = false,
                 startupRequested = false, mappingRequested = false, saved = false, stationDirty = station.IsDirty };
         }
     }

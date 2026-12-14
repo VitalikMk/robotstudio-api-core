@@ -53,10 +53,13 @@ Filesystem-only preflight for one explicitly named prepared RW6 input. It is
 available without an active station and uses the same bounded descriptor/layout
 validator as registration. It does not enumerate systems, call an ABB SDK method,
 create directories, register a wrapper or start a controller. Status exposes
-`preparedControllerInspectionVersion: 1`; absence means unknown support.
+`preparedControllerInspectionVersion: 2`; absence means unknown support.
+The original route selects `sourceLocation: "api-core"` only, with no fallback.
+`GET /api/controllers/prepared/robotstudio/{sourceDirectory}` explicitly selects
+the second root described below and requires inspection capability 2.
 
 The source name and input root follow the registration rules below. A successful
-response contains `sourceDirectory`, `name`, `expectedSystemId`,
+response contains `sourceLocation`, `sourceDirectory`, `name`, `expectedSystemId`,
 `declaredRobotWareVersion`, `expectedDescriptorSha256`,
 `identityVerification: "DescriptorOnly"`, and false flags `independenceVerified`,
 `bootabilityVerified`, `robotCompatibilityVerified`, `systemCreated` and
@@ -74,9 +77,9 @@ not native acceptance or evidence of an independent, bootable system.
 
 ```powershell
 Import-Module ./scripts/RobotStudioApi.psm1
-$preparedSystem = Get-RsApiResource -Route '/api/controllers/prepared/ApiCoreIRB120-example'
+$preparedSystem = Get-RsApiResource -Route '/api/controllers/prepared/robotstudio/ApiCoreIRB120-example'
 # After checking dedicated/unused input and the intended station, copy only
-# sourceDirectory, expectedSystemId and expectedDescriptorSha256 into the retained
+# sourceLocation, sourceDirectory, expectedSystemId and expectedDescriptorSha256 into the retained
 # add-existing intent alongside the exact stationId and expectedStationFile.
 ```
 
@@ -98,8 +101,10 @@ Recheck installed versions when preparing the fixture. RW8 is outside the curren
 registration contract and is not substituted merely because it is newer.
 
 A separately authorized tester must create a **new virtual RW6 system** using
-ABB Installation Manager 6, directly beneath a new source directory in
-`ControllerSystems`, with a fresh name such as `ApiCoreIRB120-<random suffix>`.
+ABB Installation Manager 6, beneath the explicitly selected supported root with
+a fresh name such as `ApiCoreIRB120-<random suffix>`. The `robotstudio` location
+accepts the default Documents root observed in the native report without moving
+the system or changing Installation Manager global preferences.
 Do not copy an old directory/backup, reuse a historical controller, edit system
 XML by hand or prepare a physical controller. Preparation and its authorization
 must be recorded separately from API registration. If the supported preparation
@@ -120,21 +125,33 @@ an agreed startup/mapping scenario, and independent native verification.
 Experimental source implementation, **pending native acceptance**. Registers one
 station wrapper referencing a trusted existing RobotWare 6 system, using public
 `VirtualController(systemPath)` and `station.VirtualControllers.Add(...)`.
-Status exposes `controllerRegistrationVersion: 1` and
+Status exposes `controllerRegistrationVersion: 2` and
 `controllerRegistrationState: "ExistingRw6ReferencePendingNativeAcceptance"`.
 Provisioning version stays 0; missing registration fields are not support.
 No system creation/copy, startup, mechanism mapping, PC SDK connection, data sync
 or station save is performed. Builder integration is not included.
 
-All fields are required (identity/hash placeholders are synthetic):
+The original fields are required (identity/hash placeholders are synthetic).
+Optional `sourceLocation` defaults to `"api-core"` when omitted; null is invalid:
 
 ```json
 {"stationId":"<status.stationId>","expectedStationFile":"<status.stationFile>","sourceDirectory":"FixtureA","expectedSystemId":"11111111-2222-3333-4444-555555555555","expectedDescriptorSha256":"<64 hexadecimal characters>"}
 ```
 
-The system must already exist under
-`%LOCALAPPDATA%\RobotStudioApiCore\ControllerSystems\<sourceDirectory>`.
-The API never populates this input root. The caller must provide an independently
+Exactly two source locations are supported:
+
+| `sourceLocation` | Existing input root | Source-name restriction |
+| --- | --- | --- |
+| `api-core` (default) | `%LOCALAPPDATA%\RobotStudioApiCore\ControllerSystems` | Original name rules below |
+| `robotstudio` | `<Documents>\RobotStudio\Virtual Controllers` | Original rules plus exact case-sensitive `ApiCore` prefix |
+
+`<Documents>` is the current user's Windows MyDocuments known folder, including
+local OneDrive redirection; it is not guessed from a username or OneDrive env var.
+The `robotstudio` option requires registration capability 2. Arbitrary paths,
+custom Installation Manager preferences and network known folders are unsupported.
+Roots are never searched or automatically substituted. The additional name prefix
+limits selection in the shared Documents root; it does not prove API ownership.
+The API never populates either root. The caller must provide an independently
 prepared, unused system; filesystem inspection cannot establish whether another
 process uses it. Directory copying is not a supported preparation procedure.
 Do not move, copy or repurpose historical tester systems as inputs.
@@ -147,7 +164,17 @@ file must be a nonempty string. Unknown/duplicate fields, nulls and start/mappin
 options are rejected; normal 1–4096 byte JSON/media-type limits apply.
 
 At execution, the directory, `RW6system.xml`, `system.xml`, `HOME` and `SYSPAR`
-must exist, without links/junctions in their inspected paths. The descriptor is
+must exist, without links/junctions in their inspected paths. The `api-core`
+location continues to reject all reparse points. Only the `robotstudio` location
+allows the exact Windows Cloud Files tag family (`IO_REPARSE_TAG_CLOUD` through
+`CLOUD_F`, mask `0xFFFF0FFF`). Symlinks, mount points and unknown tags remain
+rejected. Win32 metadata is read using FindFirstFileW without reading reparse
+payloads; files reporting Offline, RecallOnOpen or RecallOnDataAccess are rejected
+before descriptor content reads. No hydration, pinning or sync control is requested.
+These are bounded observations, not protection against the input owner, cloud
+sync or concurrent external replacement. See Microsoft's [reparse tag specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/c8e77b37-3909-4fe6-a4ea-2b9d423b1ee4).
+
+The descriptor is
 at most 1 MiB, parsed with DTD/external resolution disabled, and kept open without
 write/delete sharing through registration. It must have an unnamespaced `system`
 root with matching `id`, a nonempty name up to 64 characters without controls or
@@ -168,7 +195,7 @@ preconditions or missing/mismatched inputs fail before wrapper construction.
 Use [protocol-2 jobs](jobs.md), retaining exact JSON/header UUID N before POST.
 Admission returns 202. A done result contains `stationId`, `controllerId`, `name`,
 raw `systemId`/`systemPath`, `systemState`, `mappingState`, `declaredSystemId`,
-`declaredRobotWareVersion`, `descriptorSha256`, `identityVerification: "DescriptorOnly"`,
+`declaredRobotWareVersion`, `descriptorSha256`, `sourceLocation`, `identityVerification: "DescriptorOnly"`,
 `registered:true`, `systemCreated:false`, `startupRequested:false`,
 `mappingRequested:false`, `saved:false`, `stationDirty`. The descriptor GUID is
 separate from the SDK identity: an unstarted wrapper can have null/empty systemId,
@@ -184,6 +211,12 @@ construction is uncertain; partial state is preserved without Undo/remove/stop
 cleanup (SDK removal can stop a controller). Inspect the same job/state and
 inventory, never retry with a new ID. Successful same-ID replay returns the
 retained job without re-reading files or registering again, even if input changes.
+The new field participates in the existing exact route/body fingerprint. Never
+edit an old retained intent to change its location or add an explicit default;
+omitted and explicit defaults are different request bytes. Old payloads and the
+original GET route retain their `api-core` meaning. Version-1 registration and
+inspection reject/omit the new selection; clients must gate it on capability 2
+and tolerate the additive `sourceLocation` response field when using version 2.
 
 The station is left unsaved. Existing save/copy routes still require verified
 controller execution state and can reject this unstarted wrapper. Do not weaken
@@ -249,6 +282,18 @@ is `test_core_api/report-prepared-controller-independent-2026-12-12-96d6e93.md`,
 outside the repository.
 
 ## Implementation prerequisites
+
+The December 14 final `5bfc3ba` report stopped at **BLOCKED_OUTPUT_PATH** before
+adding products or Apply: Installation Manager bound the single preserved draft
+`ApiCoreIRB120-8ba741a3` to its Documents root, not ControllerSystems. No input,
+deployment or native prepared GET acceptance resulted; POST=0 and settings stayed
+unchanged. The report left Manager on Products and an empty host on the earlier
+`e370c3f` DLL; that is historical evidence, not current process ownership/state.
+The version-2 source-location extension addresses this observed root mismatch.
+It and the Cloud Files path handling remain pending independent native acceptance.
+Resume that same draft after fresh checks; do not generate a replacement name,
+copy a system or treat a blocked prerequisite as an uncertain API mutation.
+Evidence: `test_core_api/report-controller-input-independent-2026-12-14-5bfc3ba-final.md`.
 
 A future creation implementation needs ABB's supported provisioning interface
 and RobotWare-family/version constraints first. Its contract must distinguish

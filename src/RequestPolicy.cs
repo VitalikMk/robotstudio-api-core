@@ -36,9 +36,8 @@ internal static class RequestPolicy
 
     internal static bool IsJobRoute(string route) => route.StartsWith("/api/jobs/", StringComparison.Ordinal) &&
         Guid.TryParseExact(route[10..], "N", out _) && route[10..] == route[10..].ToLowerInvariant();
-    internal const string PreparedControllerPrefix = "/api/controllers/prepared/";
-    internal static bool IsPreparedControllerRoute(string route) => route.StartsWith(PreparedControllerPrefix, StringComparison.Ordinal) &&
-        PreparedControllerFile.IsSourceName(route[PreparedControllerPrefix.Length..]);
+    internal const string PreparedControllerPrefix = PreparedControllerSource.RoutePrefix;
+    internal static bool IsPreparedControllerRoute(string route) => PreparedControllerSource.TryParseRoute(route, out _, out _);
     internal static bool IsObjectRoute(string route) => route.StartsWith("/api/objects/", StringComparison.Ordinal) &&
         Guid.TryParse(Uri.UnescapeDataString(route[13..]), out _);
     internal static bool IsJobStateRoute(string route) => route.EndsWith("/state", StringComparison.Ordinal) && IsJobRoute(route[..^6]);

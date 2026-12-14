@@ -11,8 +11,23 @@ internal static class PreparedControllerTests
         var id = Guid.Parse("11111111-2222-3333-4444-555555555555");
         var json = """{"stationId":"s","expectedStationFile":"C:\\test\\API_Core_Test_a.rsstn","sourceDirectory":"FixtureA","expectedSystemId":"11111111-2222-3333-4444-555555555555","expectedDescriptorSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""";
         var parsed = MutationRequest.Parse(route, json, requestId).Scene!.PreparedController!;
-        if (parsed.ExpectedSystemId != id || parsed.ExpectedDescriptorSha256 != new string('A', 64) || parsed.SourceDirectory != "FixtureA")
+        if (parsed.ExpectedSystemId != id || parsed.ExpectedDescriptorSha256 != new string('A', 64) || parsed.SourceDirectory != "FixtureA" ||
+            parsed.SourceLocation != PreparedControllerSource.ApiCore)
             throw new Exception("Prepared controller request lost identity");
+        const string reserved = "ApiCoreIRB120-8ba741a3";
+        var sameNameJson = json.Replace("\"FixtureA\"", $"\"{reserved}\"");
+        var documentsJson = sameNameJson.Replace("{", "{\"sourceLocation\":\"robotstudio\",");
+        var documentsRequest = PreparedControllerRequest.Parse(documentsJson);
+        if (documentsRequest.SourceDirectory != reserved || documentsRequest.SourceLocation != PreparedControllerSource.RobotStudio ||
+            PreparedControllerRequest.Parse(json.Replace("{", "{\"sourceLocation\":\"api-core\",")).SourceLocation != PreparedControllerSource.ApiCore)
+            throw new Exception("Explicit prepared system source selection failed");
+        foreach (var invalid in new[] { documentsJson.Replace("robotstudio", "RobotStudio"), documentsJson.Replace("robotstudio", "C:/systems"),
+            documentsJson.Replace("\"robotstudio\"", "null"), documentsJson.Replace(reserved, "HistoricalSystem"),
+            documentsJson.Replace(reserved, "ST_Palletizing_80Fixture"), documentsJson.Replace(reserved, "ApiCore../other"),
+            documentsJson.Replace("{", "{\"sourceLocation\":\"api-core\",") })
+            Reject(() => PreparedControllerRequest.Parse(invalid));
+        if (StationLifecycleRequest.Fingerprint(route, sameNameJson) == StationLifecycleRequest.Fingerprint(route, documentsJson))
+            throw new Exception("Source location was lost from the retained request fingerprint");
         foreach (var invalid in new[] { "{}", "[]", json.Replace("\"stationId\":", "\"stationId\":\"other\",\"stationId\":"),
             json.Replace("\"FixtureA\"", "\"../other\""), json.Replace("\"FixtureA\"", "\"CON\""),
             json.Replace("\"FixtureA\"", "\"LPT1\""), json.Replace("\"FixtureA\"", "\"ST_Palletizing_80Fixture\""),
@@ -40,6 +55,32 @@ internal static class PreparedControllerTests
         foreach (var invalid in new[] { "", "../FixtureA", "FixtureA/other", "%2e%2e", "Fixture%41", "CON", "ST_Palletizing_80Fixture", new string('A',65) })
             if (RequestPolicy.Check("GET", RequestPolicy.PreparedControllerPrefix + invalid, "127.0.0.1:8766", null, "t", "t") != 404)
                 throw new Exception("Invalid prepared inspection route accepted");
+        var documentsRoute = RequestPolicy.PreparedControllerPrefix + "robotstudio/" + reserved;
+        if (!PreparedControllerSource.TryParseRoute(documentsRoute, out var selectedLocation, out var selectedSource) ||
+            selectedLocation != "robotstudio" || selectedSource != reserved ||
+            RequestPolicy.Check("GET", documentsRoute, "127.0.0.1:8766", null, "t", "t") != 200 ||
+            RequestPolicy.Check("POST", documentsRoute, "127.0.0.1:8766", null, "t", "t") != 405)
+            throw new Exception("Documents prepared inspection route failed");
+        foreach (var invalid in new[] { "robotstudio/HistoricalSystem", "robotstudio/CON", "robotstudio/ApiCore/other", "robotstudio/../ApiCore",
+            "robotstudio/%41piCore", "unknown/ApiCore", "api-core/FixtureA", "robotstudio/" })
+            if (RequestPolicy.Check("GET", RequestPolicy.PreparedControllerPrefix + invalid, "127.0.0.1:8766", null, "t", "t") != 404)
+                throw new Exception("Invalid Documents prepared route accepted");
+
+        var fakeLocal = Path.Combine(Path.GetTempPath(), "Local Data");
+        var fakeDocuments = Path.Combine(Path.GetTempPath(), "Documents \u00f6");
+        if (PreparedControllerSource.Root("api-core", fakeLocal, "") != Path.Combine(fakeLocal, "RobotStudioApiCore", "ControllerSystems") ||
+            PreparedControllerSource.Root("robotstudio", "", fakeDocuments) != Path.Combine(fakeDocuments, "RobotStudio", "Virtual Controllers"))
+            throw new Exception("Known-folder roots changed or lost Unicode");
+        Reject(() => PreparedControllerSource.Root("robotstudio", fakeLocal, ""));
+        Reject(() => PreparedControllerSource.Root("robotstudio", fakeLocal, "relative-documents"));
+        Reject(() => PreparedControllerSource.Root("unknown", fakeLocal, fakeDocuments));
+        for (uint variant = 0; variant < 16; variant++)
+            if (!PreparedControllerSource.IsCloudTag(0x9000001Au | (variant << 12))) throw new Exception("Known Cloud Files tag rejected");
+        foreach (uint tag in new uint[] { 0, 0xA0000003, 0xA000000C, 0x80000015, 0x9001001A, 0x90001018 })
+            if (PreparedControllerSource.IsCloudTag(tag)) throw new Exception("Redirection or unknown reparse tag admitted");
+        foreach (uint flag in new uint[] { 0x1000, 0x40000, 0x400000 })
+            if (!PreparedControllerSource.RequiresHydration(flag) || PreparedControllerSource.RequiresHydration(flag | (uint)FileAttributes.Directory))
+                throw new Exception("Cloud file residency policy failed");
 
         var root = Path.Combine(Path.GetTempPath(), "api-core-prepared-controller-" + Guid.NewGuid().ToString("N"));
         var directory = Path.Combine(root, "FixtureA");
@@ -52,6 +93,12 @@ internal static class PreparedControllerTests
         try
         {
             var hash = Write(xml);
+            // Exercise the Win32 metadata layout/handle lifetime on the test's own plain file only.
+            if (OperatingSystem.IsWindows() && PreparedControllerSource.ReadReparseTag(path) != 0)
+                throw new Exception("Plain temporary descriptor has an unexpected native reparse tag");
+            using (var documentsInspection = PreparedControllerFile.Inspect(root, "FixtureA", allowCloudEntries: true))
+                if (documentsInspection.DescriptorSha256 != hash) throw new Exception("Documents inspection lost descriptor hash");
+            using (var documentsFile = PreparedControllerFile.Open(root, "FixtureA", id, hash, allowCloudEntries: true)) { }
             using (var inspection = PreparedControllerFile.Inspect(root, "FixtureA"))
             {
                 if (inspection.SystemId != id || inspection.Name != "FixtureA" || inspection.RobotWareVersion != "6.16.3007" ||
